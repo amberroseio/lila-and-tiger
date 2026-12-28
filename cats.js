@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { applyCatPortrait } from './cat-portraits.js?v=5';
+import { applyCatPortrait } from './cat-portraits.js?v=8';
 import { catSurface, headPivot, joints } from './cat-mesh.js?v=2';
 import { noise } from './noise.js';
 
@@ -221,7 +221,7 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
   });
   const faceMaterial = applyCatPortrait(geometry, coatMaterial, portrait);
   const mesh = new THREE.SkinnedMesh(geometry, faceMaterial ?? coatMaterial);
-  mesh.frustumCulled = false;
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .57, -.02), 1.18);
   mesh.receiveShadow = true;
   body.add(mesh);
   const spine = new THREE.Bone();

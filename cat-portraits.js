@@ -3,9 +3,10 @@ import * as THREE from './vendor/three.module.min.js';
 let atlas;
 let portraitMaterial;
 
-export async function loadCatPortraits() {
+export async function loadCatPortraits(lowPower = false) {
   try {
-    const faceMap = await new THREE.TextureLoader().loadAsync(new URL('./cat-faces-v2.jpg', import.meta.url).href);
+    const asset = lowPower ? './cat-faces-compact.jpg' : './cat-faces-v2.jpg?v=8';
+    const faceMap = await new THREE.TextureLoader().loadAsync(new URL(asset, import.meta.url).href);
     faceMap.colorSpace = THREE.SRGBColorSpace;
     faceMap.anisotropy = 4;
     atlas = faceMap;
@@ -26,7 +27,7 @@ const features = {
 
 export function applyCatPortrait(geometry, material, key) {
   if (!atlas || !features[key]) return null;
-  const { width, height } = atlas.image;
+  const width = 1536, height = 1024; // Coordinates refer to the source atlas, including its compact export.
   const [center, eyeY, eyeHalfSpan, noseY] = features[key];
   const vertices = geometry.attributes.position;
   const uvs = [], weights = [];

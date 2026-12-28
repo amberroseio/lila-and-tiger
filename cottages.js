@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { shape } from './cats.js?v=5';
+import { shape } from './cats.js?v=8';
 import { cottageFloor, cottageWalls, cottageFurniture, cottageStairs, upperFloorPanels, upperFurniture, doorwayWidth, doorwayHeight, wallHeight, upperWallHeight, wallDepth } from './village.js?v=7';
 import { noise } from './noise.js';
 
@@ -134,10 +134,11 @@ export function makeCottage(scene, c) {
   group.position.set(c.x, cottageFloor(c), c.z);
   group.rotation.y = c.turn;
   scene.add(group);
+  const interior = new THREE.Group();
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(c.w + .18, c.d + .14).rotateX(-Math.PI / 2), boards);
   floor.position.y = .025;
   floor.receiveShadow = true;
-  group.add(floor);
+  interior.add(floor);
   for (const wall of cottageWalls(c)) {
     wood(group, wall.x, wallHeight / 2, wall.z, wall.w, wallHeight, wall.d, c.wall);
     wood(group, wall.x, .155, wall.z, wall.w + .03, .31, wall.d + .042, '#82746d');
@@ -170,19 +171,21 @@ export function makeCottage(scene, c) {
     trim.rotation.z = x * .35;
     shape(group, sphere, '#b04a4a', x, doorwayHeight + .02, front + .42, .067, .066, .06);
   }
-  buildUpstairs(group, c);
-  const portrait = shape(group, box, '#aa8b60', -c.w / 2 + .21, 2.04, -.52, .13, 1.08, 1.48);
+  buildUpstairs(group, interior, c);
+  const portrait = shape(interior, box, '#aa8b60', -c.w / 2 + .21, 2.04, -.52, .13, 1.08, 1.48);
   portrait.castShadow = false;
-  wood(group, -c.w / 2 + .29, 2.05, -.52, .03, .91, 1.30, '#766b68');
-  for (let i = 0; i < 5; i++) wood(group, -c.w / 2 + .313, 1.81 + noise(i, 47) * .45,
+  wood(interior, -c.w / 2 + .29, 2.05, -.52, .03, .91, 1.30, '#766b68');
+  for (let i = 0; i < 5; i++) wood(interior, -c.w / 2 + .313, 1.81 + noise(i, 47) * .45,
     -.98 + i * .23, .02, .32 + noise(i, 58) * .18, .14, i % 2 === 0 ? '#495a60' : '#a9a2a1');
-  furnishings(group, c);
-  shape(group, sphere, '#ecc389', .56, 2.99, .1, .22, .13, .22).material = amber;
-  wood(group, .56, 3.31, .1, .052, .83, .05, iron);
+  furnishings(interior, c);
+  shape(interior, sphere, '#ecc389', .56, 2.99, .1, .22, .13, .22).material = amber;
+  wood(interior, .56, 3.31, .1, .052, .83, .05, iron);
   batchStatic(group);
   const cap = roof(group, c);
   batchStatic(cap);
-  return c;
+  group.add(interior);
+  batchStatic(interior);
+  return { cottage: c, interior };
 }
 
 function batchStatic(group) {
@@ -394,7 +397,7 @@ function framePicture(group, x, y, z, w, h, turn, trim) {
   shape(picture, sphere, '#ead1a4', w * .22, h * .19, .113, h * .065, h * .065, .008);
 }
 
-function buildUpstairs(group, c) {
+function buildUpstairs(group, interior, c) {
   const stair = cottageStairs(c);
   const front = c.d / 2;
   for (const wall of cottageWalls(c)) {
@@ -408,42 +411,42 @@ function buildUpstairs(group, c) {
   for (const side of [-1, 1]) {
     const windowX = side * c.w * .27;
     window(group, windowX, wallHeight + 1.68, front + .123, c.trim, 0);
-    window(group, windowX, wallHeight + 1.68, front - .179, c.trim, 2);
+    window(interior, windowX, wallHeight + 1.68, front - .179, c.trim, 2);
     window(group, side * (c.w / 2 + .123), wallHeight + 1.72, -.46, c.trim, side);
     wood(group, side * (c.w / 2), wallHeight + upperWallHeight / 2, front + .09, .25, upperWallHeight, .43, c.trim);
     beamBetween(group, side * c.w * .46, wallHeight + .17, side * c.w * .36, wallHeight + .91, front + .211, c.trim, .19);
   }
   for (const deck of upperFloorPanels(c)) {
-    wood(group, deck.x, wallHeight - .117, deck.z, deck.w, .23, deck.d, '#795844');
+    wood(interior, deck.x, wallHeight - .117, deck.z, deck.w, .23, deck.d, '#795844');
     const planks = new THREE.Mesh(fabricPlane, boards);
     planks.rotation.x = -Math.PI / 2;
     planks.position.set(deck.x, wallHeight + .007, deck.z);
     planks.scale.set(deck.w, deck.d, 1);
     planks.receiveShadow = true;
-    group.add(planks);
+    interior.add(planks);
   }
   const risers = 19;
   const depth = (stair.bottom - stair.top) / risers;
   const rise = wallHeight / risers;
   for (let i = 0; i < risers; i++) {
     const y = (i + .5) * rise, z = stair.bottom - (i + .50) * depth;
-    wood(group, stair.x, y, z, stair.w, rise, depth + .01, '#82604b');
-    wood(group, stair.x, y + rise / 2 + .007, z + .014, stair.w + .031, .049, depth + .058, '#aa815d');
+    wood(interior, stair.x, y, z, stair.w, rise, depth + .01, '#82604b');
+    wood(interior, stair.x, y + rise / 2 + .007, z + .014, stair.w + .031, .049, depth + .058, '#aa815d');
   }
   const railX = stair.left - .055;
   const railGap = stair.bottom - stair.top;
-  const diagonal = wood(group, railX, wallHeight * .5 + .84, (stair.top + stair.bottom) / 2,
+  const diagonal = wood(interior, railX, wallHeight * .5 + .84, (stair.top + stair.bottom) / 2,
     .13, .13, Math.hypot(railGap, wallHeight), c.trim);
   diagonal.rotation.x = Math.atan2(wallHeight, railGap);
   for (let i = 0; i < 10; i++) {
     const fraction = i / 9, y = wallHeight * fraction;
-    wood(group, railX, y + .42, stair.bottom - fraction * railGap, .099, .84, .095, c.trim);
-    wood(group, railX, wallHeight + .47, stair.bottom - fraction * railGap, .101, .94, .094, c.trim);
+    wood(interior, railX, y + .42, stair.bottom - fraction * railGap, .099, .84, .095, c.trim);
+    wood(interior, railX, wallHeight + .47, stair.bottom - fraction * railGap, .101, .94, .094, c.trim);
   }
-  wood(group, railX, wallHeight + .97, (stair.top + stair.bottom) / 2, .14, .13, railGap, c.trim);
-  wood(group, stair.x, wallHeight + .97, stair.bottom + .061, stair.w, .11, .14, c.trim);
-  for (const side of [-.81, 0, .81]) wood(group, stair.x + side, wallHeight + .49, stair.bottom + .061, .095, .96, .095, c.trim);
-  upperRooms(group, c);
+  wood(interior, railX, wallHeight + .97, (stair.top + stair.bottom) / 2, .14, .13, railGap, c.trim);
+  wood(interior, stair.x, wallHeight + .97, stair.bottom + .061, stair.w, .11, .14, c.trim);
+  for (const side of [-.81, 0, .81]) wood(interior, stair.x + side, wallHeight + .49, stair.bottom + .061, .095, .96, .095, c.trim);
+  upperRooms(interior, c);
 }
 
 function upperRooms(group, c) {

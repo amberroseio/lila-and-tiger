@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { floorAt } from './village.js?v=5';
+import { floorAt } from './village.js?v=7';
 import { noise } from './noise.js';
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -9,17 +9,17 @@ const pineTrunk = new THREE.CylinderGeometry(.30, 1, 1, 7);
 const needles = ['#1d4036', '#245141', '#31594c', '#456b58', '#385e4d'].map(tint => new THREE.Color(tint));
 const snow = ['#a0b7cb', '#c3d4df', '#dce5ec'].map(tint => new THREE.Color(tint));
 
-function crownGeometry(seed, detailed, lightweight) {
+function crownGeometry(seed, detailed, lightweight, lowPower) {
   const vertices = [], colors = [];
   function triangle(a, b, c, color, light = 1) {
     vertices.push(...a, ...b, ...c);
     for (let i = 0; i < 3; i++) colors.push(color.r * light, color.g * light, color.b * light);
   }
 
-  const levels = detailed ? (lightweight ? 11 : 13) : (lightweight ? 8 : 10);
+  const levels = detailed ? (lowPower ? 9 : lightweight ? 11 : 13) : (lowPower ? 6 : lightweight ? 8 : 10);
   for (let level = 0; level < levels; level++) {
     const t = level / levels;
-    const whorl = (detailed ? 10 : 7) - Math.floor(t * 4);
+    const whorl = (detailed ? 10 : lowPower ? 6 : 7) - Math.floor(t * (lowPower ? 3 : 4));
     const y = .18 + t * .80;
     const width = (.267 * (1 - t) ** .8 + .007) * (1 + .21 * Math.sin(level * 6.18 + seed));
     for (let branch = 0; branch < whorl; branch++) {
@@ -28,7 +28,7 @@ function crownGeometry(seed, detailed, lightweight) {
       const theta = branch / whorl * Math.PI * 2 + level * 2.17 + noise(n, 1.3) * .44;
       const dx = Math.sin(theta), dz = Math.cos(theta);
       const droop = -.021 - (1 - t) * .056;
-      const tips = detailed ? (lightweight ? 11 : 16) : (lightweight ? 5 : 8);
+      const tips = detailed ? (lowPower ? 8 : lightweight ? 11 : 16) : (lowPower ? 3 : lightweight ? 5 : 8);
       const start = [-dx * .012, y - .016, -dz * .012];
       const end = [dx * length, y + droop + .034, dz * length];
       const wide = length * .12;
@@ -72,7 +72,7 @@ function crownGeometry(seed, detailed, lightweight) {
   return geometry;
 }
 
-export function plantEvergreens(scene, lightweight) {
+export function plantEvergreens(scene, lightweight, lowPower) {
   const distant = [];
   for (let i = 0; i < (lightweight ? 142 : 205); i++) {
     const x = (noise(i + 15, 5.1) - .5) * 185;
@@ -104,21 +104,31 @@ export function plantEvergreens(scene, lightweight) {
   scene.add(trunks);
 
   for (const [trees, detailed] of [[nearby, true], [distant, false]]) {
-    for (let variant = 0; variant < 3; variant++) {
-      const group = trees.filter((_, i) => i % 3 === variant);
-      if (!group.length) continue;
-      const mesh = new THREE.InstancedMesh(crownGeometry(variant * 379 + 16, detailed, lightweight), crownMaterial, group.length);
-      group.forEach(({ x, z, height, seed, ground }, i) => {
-        const width = height * (.89 + noise(seed + 29, 1.4) * .22);
-        dummy.position.set(x, ground, z);
-        dummy.scale.set(width, height, width);
-        dummy.rotation.set(0, seed * 2.399, 0);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
+    const count = lowPower && !detailed ? 1 : 3;
+    for (let variant = 0; variant < count; variant++) {
+      const groups = new Map();
+      trees.forEach((tree, i) => {
+        if (i % count !== variant) return;
+        // Small batches let the camera skip the forest behind it.
+        const key = lowPower && !detailed ? Math.floor(tree.x / 46) + ':' + Math.floor(tree.z / 46) : '';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(tree);
       });
-      mesh.castShadow = detailed;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
+      const geometry = crownGeometry(variant * 379 + 16, detailed, lightweight, lowPower);
+      for (const group of groups.values()) {
+        const mesh = new THREE.InstancedMesh(geometry, crownMaterial, group.length);
+        group.forEach(({ x, z, height, seed, ground }, i) => {
+          const width = height * (.89 + noise(seed + 29, 1.4) * .22);
+          dummy.position.set(x, ground, z);
+          dummy.scale.set(width, height, width);
+          dummy.rotation.set(0, seed * 2.399, 0);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        });
+        mesh.castShadow = detailed && !lowPower;
+        mesh.receiveShadow = !lowPower;
+        scene.add(mesh);
+      }
     }
   }
 

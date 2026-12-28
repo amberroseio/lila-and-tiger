@@ -23,7 +23,9 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const trail = [];
 let world, playing = false, openPanel, selected, toastTimer, drag;
 let portrait, portraitFocus, portraitTime = 0;
-let lastFrame = 0, elapsed = 0, mapTime = 0, action, dogWarningUntil = 0;
+let frameRequest = null;
+let lastFrame = null, elapsed = 0, hudTime = 1, mapTime = 0, action, dogWarningUntil = 0;
+let previousMap;
 let lastGroom = -20;
 
 function resume() {
@@ -97,10 +99,20 @@ function currentTarget() {
   return selected || nextTarget();
 }
 
-function progress() {
-  $('progress-count').textContent = state.invited.size + ' / ' + places.length;
-  document.querySelectorAll('.progress-dots i').forEach((dot, index) => dot.classList.toggle('found', index < state.invited.size));
-  drawMap($('mini-map'), state, currentTarget());
+function progress(force = true) {
+  const target = currentTarget();
+  const { x, z } = state.player;
+  if (!force && previousMap && Math.hypot(x - previousMap.x, z - previousMap.z) < .075 &&
+      Math.abs(state.yaw - previousMap.yaw) < .010 && target?.id === previousMap.target &&
+      state.invited.size === previousMap.invited && state.scared.size === previousMap.scared &&
+      state.collected.size === previousMap.collected) return;
+  if (!previousMap || state.invited.size !== previousMap.invited) {
+    $('progress-count').textContent = state.invited.size + ' / ' + places.length;
+    document.querySelectorAll('.progress-dots i').forEach((dot, index) => dot.classList.toggle('found', index < state.invited.size));
+  }
+  drawMap($('mini-map'), state, target);
+  previousMap = { x, z, yaw: state.yaw, target: target?.id, invited: state.invited.size,
+    scared: state.scared.size, collected: state.collected.size };
 }
 
 function setTarget(mark) {
@@ -643,6 +655,30 @@ function interact() {
   progress();
 }
 
+function goalCopy(target, destination, meters) {
+  if (state.snowHide?.hidden) return ['Find Tiger', 'Follow the pawprints, then dig him out.'];
+  if (state.chase) return ['Catch Tiger', state.chase.point.tempting || 'Keep him away from the Christmas cheese.'];
+  if (state.runnerMode === 'dog') return ['Run from the dog!', 'Steer Lila toward a house or back to the village.'];
+  if (state.runnerMode === 'mouse') return ['Chase the mouse!', 'Follow it down the path.'];
+  if (!destination) return null;
+  const distanceLabel = meters + ' m';
+  if (destination.name.startsWith('Upstairs ·')) return ['Go upstairs', destination.name.slice(11) + ' · ' + distanceLabel];
+  if (destination.name.startsWith('Downstairs ·')) return ['Go downstairs', destination.name.slice(13) + ' · ' + distanceLabel];
+  if (target.id === home.id) return ['Go home to Marley', 'Christmas supper · ' + distanceLabel];
+  if (target.id === cheese.id) return ['Protect the Christmas cheese', 'Find Tiger on Marley’s porch · ' + distanceLabel];
+  if (target.id === garden.id) return ['Head to Snowdrop’s Garden', 'Follow the arrow · ' + distanceLabel];
+  if (target.id === gardenMouse.id) return ['Find the garden mouse', 'Follow the arrow · ' + distanceLabel];
+  if (target.id.startsWith('ornament-')) return ['Pick up the ' + target.name.toLowerCase(), distanceLabel];
+  if (target.id.startsWith('mouse-')) return ['Chase away the ' + target.name.toLowerCase(), distanceLabel];
+  if (target.errand) {
+    const errand = errands.find(item => item.id === target.errand);
+    const movingItem = state.errands[target.errand] === 1;
+    return [movingItem ? errand.deliveryAction : errand.action, target.label + ' · ' + distanceLabel];
+  }
+  if (target.decoration) return ['Check on Tiger', target.name + ' · ' + distanceLabel];
+  return ['Visit ' + target.name, (target.place || destination.name) + ' · ' + distanceLabel];
+}
+
 function updateHud() {
   const { player, chase } = state;
   const heading = (Math.round(-state.yaw * 180 / Math.PI) % 360 + 360) % 360;
@@ -672,27 +708,41 @@ function updateHud() {
   }
   const point = destination && world.project(destination);
   const hint = $('route-hint');
-  hint.hidden = !destination;
-  if (destination) {
+  const meters = destination ? Math.round(distance(destination, player)) : 0;
+  const copy = goalCopy(target, destination, meters);
+  hint.hidden = !copy;
+  if (copy) {
+    const title = hint.querySelector('strong'), detail = hint.querySelector('span');
+    if (title.textContent !== copy[0]) title.textContent = copy[0];
+    if (detail.textContent !== copy[1]) detail.textContent = copy[1];
+  }
+  const edge = $('edge-arrow');
+  edge.hidden = !destination || Boolean(point) || state.runnerMode === 'dog';
+  const headingArrow = hint.querySelector('i');
+  headingArrow.hidden = !destination || state.runnerMode === 'dog';
+  if (!headingArrow.hidden) {
     const bearing = Math.atan2(player.x - destination.x, player.z - destination.z);
-    hint.querySelector('i').style.transform = 'rotate(' + (state.yaw - bearing) + 'rad)';
-    hint.querySelector('span').textContent = destination.name + ' · ' + Math.round(distance(destination, player)) + ' m';
+    const angle = state.yaw - bearing;
+    headingArrow.style.transform = 'rotate(' + angle + 'rad)';
+    if (!edge.hidden) {
+      const side = Math.sin(angle), vertical = -Math.cos(angle);
+      const scale = 1 / Math.max(Math.abs(side), Math.abs(vertical));
+      edge.style.left = 50 + side * scale * 42 + '%';
+      edge.style.top = 48 + vertical * scale * 24 + '%';
+      edge.style.transform = 'translate(-50%, -50%) rotate(' + angle + 'rad)';
+    }
   }
   const waypoint = $('waypoint');
-  waypoint.hidden = !point;
-  if (point) {
+  waypoint.hidden = !point || state.runnerMode === 'dog';
+  if (!waypoint.hidden) {
     waypoint.style.left = point.x + '%';
     waypoint.style.top = point.y + '%';
-    waypoint.querySelector('strong').textContent = destination.name;
-    waypoint.querySelector('small').textContent = Math.round(distance(destination, player)) + ' m';
+    const name = waypoint.querySelector('strong'), distanceText = waypoint.querySelector('small');
+    if (name.textContent !== destination.name) name.textContent = destination.name;
+    if (distanceText.textContent !== meters + ' m') distanceText.textContent = meters + ' m';
   }
-  const alert = state.snowHide?.hidden ? 'Tiger is missing. Follow the pawprints.' :
-    chase ? (chase.point.tempting || 'Tiger wants the Christmas cheese!') + '  Catch and nudge him.' :
-    state.runnerMode === 'dog' ? 'Run, Lila! Get away from the dog.' :
-    state.runnerMode === 'mouse' ? 'Chase the mouse!' : '';
-  $('chase').hidden = !alert;
-  if (alert && $('chase').textContent !== alert) $('chase').textContent = alert;
-  stage.classList.toggle('runner-mode', Boolean(state.runnerMode));
+  const urgent = Boolean(chase || state.runnerMode || state.snowHide?.hidden);
+  hint.classList.toggle('urgent', urgent);
   action = getAction();
   $('action-button').hidden = !action;
   const grooming = groomingAction();
@@ -701,28 +751,48 @@ function updateHud() {
   if (action) $('action-button').querySelector('span').textContent = action.label;
 }
 
+function requestGameFrame() {
+  if (playing && !document.hidden && !panel.open && frameRequest === null) frameRequest = requestAnimationFrame(step);
+}
+
 function step(now) {
-  requestAnimationFrame(step);
-  const dt = lastFrame ? Math.min(.077, (now - lastFrame) / 1000) : .016;
+  frameRequest = null;
+  if (document.hidden || panel.open) {
+    lastFrame = null;
+    hudTime = 1;
+    return;
+  }
+  const interval = lastFrame === null ? .016 : (now - lastFrame) / 1000;
   lastFrame = now;
-  if (panel.open) return;
+  const dt = Math.min(.14, interval);
   if (portrait) {
     portraitTime += dt;
     world.portrait(portrait, portraitTime, reduced.matches);
+    requestGameFrame();
     return;
   }
-  elapsed += dt;
-  advanceLila(dt);
-  advanceTiger(dt);
-  if (!state.finished) advanceAnimals(dt);
-  tasks();
-  world.render(state, elapsed, dt, reduced.matches);
-  updateHud();
-  mapTime += dt;
-  if (mapTime > .13) {
-    mapTime = 0;
-    progress();
+  // Short steps keep collisions and jumps consistent on slower devices.
+  const count = Math.max(1, Math.ceil(dt / .045));
+  const tick = dt / count;
+  for (let i = 0; i < count; i++) {
+    elapsed += tick;
+    advanceLila(tick);
+    advanceTiger(tick);
+    if (!state.finished) advanceAnimals(tick);
+    tasks();
   }
+  world.render(state, elapsed, dt, reduced.matches, interval);
+  hudTime += dt;
+  if (hudTime >= .046) {
+    hudTime = 0;
+    updateHud();
+  }
+  mapTime += dt;
+  if (mapTime > .16) {
+    mapTime = 0;
+    progress(false);
+  }
+  requestGameFrame();
 }
 
 async function begin() {
@@ -732,7 +802,7 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=7');
+    const { createWorld } = await import('./world.js?v=8');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
@@ -741,8 +811,10 @@ async function begin() {
     playing = true;
     scene.tabIndex = -1;
     scene.focus({ preventScroll: true });
-    requestAnimationFrame(step);
-    if (!state.finished) notify('Christmas Eve', 'Marley is getting supper ready', 'Play outside with Tiger, invite four cats, and shoo the mice out of the yard.');
+    requestGameFrame();
+    if (!state.finished) notify('Christmas Eve', 'Marley is getting supper ready',
+      coarse.matches ? 'Drag the left stick to move. Swipe the snowy scene to look around.' :
+        'Use W, A, S, D to move and drag the scene to look around.');
   } catch (error) {
     console.error(error);
     $('load-error').textContent = 'The village could not open. Try a browser with WebGL 2 enabled.';
@@ -764,7 +836,12 @@ for (const button of document.querySelectorAll('[data-portrait]')) {
 $('close-panel').addEventListener('click', () => panel.close());
 for (const id of ['map', 'journal', 'help']) $(id + '-button').addEventListener('click', () => showPanel(id));
 $('mini-button').addEventListener('click', () => showPanel('map'));
-panel.addEventListener('close', () => { openPanel = null; });
+panel.addEventListener('close', () => {
+  openPanel = null;
+  lastFrame = null;
+  hudTime = 1;
+  requestGameFrame();
+});
 coarse.addEventListener('change', () => { $('touch-controls').hidden = !playing || !coarse.matches; });
 const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 window.addEventListener('keydown', event => {
@@ -795,7 +872,18 @@ window.addEventListener('keydown', event => {
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => { keys.clear(); resetThumbstick(); drag = null; });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetThumbstick(); } });
+document.addEventListener('visibilitychange', () => {
+  lastFrame = null;
+  if (document.hidden) {
+    keys.clear();
+    resetThumbstick();
+    if (frameRequest !== null) cancelAnimationFrame(frameRequest);
+    frameRequest = null;
+  } else {
+    hudTime = 1;
+    requestGameFrame();
+  }
+});
 scene.addEventListener('pointerdown', event => {
   if (!playing || panel.open || portrait || document.pointerLockElement || event.button !== 0) return;
   drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };

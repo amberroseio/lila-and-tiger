@@ -1,10 +1,10 @@
 import * as THREE from './vendor/three.module.min.js';
-import { makeCat, shape } from './cats.js?v=5';
-import { loadCatPortraits } from './cat-portraits.js?v=5';
+import { makeCat, shape } from './cats.js?v=8';
+import { loadCatPortraits } from './cat-portraits.js?v=8';
 import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, walkable } from './village.js?v=7';
 import { noise } from './noise.js';
-import { makeCottage, animateHearths } from './cottages.js?v=7';
-import { plantEvergreens } from './evergreens.js?v=5';
+import { makeCottage, animateHearths } from './cottages.js?v=8';
+import { plantEvergreens } from './evergreens.js?v=8';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -27,8 +27,9 @@ function glow(parent, x, y, z, scale) {
   parent.add(mesh);
 }
 
-function makeGround(scene, season) {
-  const geometry = new THREE.PlaneGeometry(200, 200, 190, 190).rotateX(-Math.PI / 2);
+function makeGround(scene, season, lowPower) {
+  const segments = lowPower ? 116 : 190;
+  const geometry = new THREE.PlaneGeometry(200, 200, segments, segments).rotateX(-Math.PI / 2);
   const positions = geometry.attributes.position;
   const base = new THREE.Color(season.snow);
   const path = new THREE.Color(season.path);
@@ -45,7 +46,7 @@ function makeGround(scene, season) {
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
-  const texture = makeSnowTexture();
+  const texture = lowPower ? null : makeSnowTexture();
   const ground = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: .94, bumpMap: texture, bumpScale: .29
   }));
@@ -59,9 +60,9 @@ function lantern(parent, x, y, z, s = 1) {
   shape(parent, fir, '#544452', x, y + .21 * s, z, .28 * s, .24 * s, .28 * s);
 }
 
-function winterParticles(scene, enabled) {
+function winterParticles(scene, enabled, lowPower) {
   if (!enabled) return () => {};
-  const data = new Float32Array(1050 * 3);
+  const data = new Float32Array((lowPower ? 360 : 1050) * 3);
   for (let i = 0; i < data.length; i += 3) {
     data[i] = (noise(i, .8) - .5) * 100;
     data[i + 1] = noise(i, 7) * 16;
@@ -69,11 +70,17 @@ function winterParticles(scene, enabled) {
     if (cottageAt(data[i], data[i + 2])) data[i] += data[i] < 0 ? -13 : 13;
   }
   const geometry = new THREE.BufferGeometry();
-  const position = new THREE.BufferAttribute(data, 3);
+  const position = new THREE.BufferAttribute(data, 3).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('position', position);
   const flakes = new THREE.Points(geometry, new THREE.PointsMaterial({ color: '#f1f5ff', size: .095, opacity: .73, transparent: true, depthWrite: false }));
   scene.add(flakes);
+  let pending = 0;
   return (dt, time) => {
+    if (!dt) return;
+    pending += dt;
+    if (lowPower && pending < .05) return;
+    dt = pending;
+    pending = 0;
     for (let i = 0; i < data.length; i += 3) {
       data[i] += Math.sin(time + i) * dt * .16;
       data[i + 1] -= dt * (.65 + (i % 7) * .09);
@@ -84,18 +91,25 @@ function winterParticles(scene, enabled) {
 }
 
 export async function createWorld(host, season = christmas) {
-  await loadCatPortraits();
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(season.sky);
   scene.fog = new THREE.FogExp2(season.fog, .014);
   twilight(scene, season);
   const camera = new THREE.PerspectiveCamera(56, 1, .045, 145);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   const mobile = matchMedia('(pointer: coarse)').matches;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.05 : 1.48));
+  const memory = navigator.deviceMemory;
+  const lowPower = /Silk\/|\bKFR[A-Z]+WI\b/i.test(navigator.userAgent) || (mobile && memory > 0 && memory <= 4);
+  const loadingPortraits = loadCatPortraits(lowPower);
+  const renderer = new THREE.WebGLRenderer({
+    antialias: !lowPower,
+    powerPreference: lowPower ? 'default' : 'high-performance'
+  });
+  let viewportRatio = 1;
+  let renderScale = 1;
+  let appliedRatio = 0;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.14;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !lowPower;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -104,20 +118,26 @@ export async function createWorld(host, season = christmas) {
   scene.add(new THREE.HemisphereLight(season.ambient, '#5d637b', 1.54));
   const moon = new THREE.DirectionalLight(season.sun, 1.02);
   moon.position.set(-24, 39, 23);
-  moon.castShadow = true;
+  moon.castShadow = !lowPower;
   moon.shadow.mapSize.setScalar(mobile ? 1024 : 2048);
   Object.assign(moon.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, far: 125 });
   moon.shadow.normalBias = .046;
   moon.shadow.bias = -.00019;
   scene.add(moon);
-  makeGround(scene, season);
-  cottages.forEach(c => makeCottage(scene, c));
+  makeGround(scene, season, lowPower);
+  const buildings = cottages.map(c => {
+    const { interior } = makeCottage(scene, c);
+    const door = cottagePoint(c, 0, c.d / 2);
+    const hearth = cottageFurniture(c)[0];
+    const fireplace = cottagePoint(c, hearth.x, hearth.z + .6);
+    return { cottage: c, interior, door, fireplace, floor: cottageFloor(c) };
+  });
   const roomLight = new THREE.PointLight('#ffd1a2', 38, 11.5, 2);
   roomLight.position.set(0, -20, 0);
   const hearthLight = new THREE.PointLight('#ff8b46', 0, 6.1, 2);
   hearthLight.position.set(0, -20, 0);
   scene.add(roomLight, hearthLight);
-  plantEvergreens(scene, mobile);
+  plantEvergreens(scene, mobile || lowPower, lowPower);
   gardenDetails(scene);
   for (const [x, z] of [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [5, 13], [16, 12]]) {
     const post = at(scene, x, z);
@@ -125,9 +145,12 @@ export async function createWorld(host, season = christmas) {
     lantern(post, 0, 1.45, 0, 1.18);
   }
 
+  await loadingPortraits;
   const lila = makeCat(scene, { portrait: 'lila', coat: '#21232d', bib: '#f3efeb', tuxedo: true, santa: true });
   const tiger = makeCat(scene, { portrait: 'tiger', coat: '#756253', bib: '#c6b49d', stripe: '#362e2e', eyes: '#879a84', size: .66 });
   const girl = marley(scene);
+  const marleyHouse = cottageAt(home.x, home.z);
+  const visibleRooms = new Set();
   const mouseModels = mice.map(() => smallAnimal(scene));
   const runnerModel = smallAnimal(scene);
   runnerModel.scale.setScalar(.70);
@@ -160,7 +183,7 @@ export async function createWorld(host, season = christmas) {
       shape(group, box, p.color, .20, .66, -.06, .37, .22, .38);
     }
     group.traverse(child => { child.castShadow = false; });
-    return [p.id, group];
+    return [p.id, { group, cottage: p.cottage }];
   }));
   const upstairsProps = new Map(houseTasks.map(task => [task.id, makeMischiefProp(scene, task)]));
   const errandProps = new Map(errands.filter(task => task.item).map(task => [task.id, makeErrandProp(scene, task)]));
@@ -180,7 +203,7 @@ export async function createWorld(host, season = christmas) {
   const cheeseWedge = shape(table, new THREE.CylinderGeometry(.32, .32, .18, 3), '#ffc861', 0, .88, 0, 1, 1, 1);
   const cover = shape(table, sphere, '#67566d', 0, .90, 0, .36, .23, .36);
   cover.castShadow = cheeseWedge.castShadow = false;
-  const snow = winterParticles(scene, season.snowfall);
+  const snow = winterParticles(scene, season.snowfall, lowPower);
   const projection = new THREE.Vector3();
   const picking = new THREE.Raycaster();
   const clickPoint = new THREE.Vector2();
@@ -192,9 +215,17 @@ export async function createWorld(host, season = christmas) {
   let cameraReady = false;
   let indoorLightIntensity = 0;
   let runnerBlend = 0;
-  let scaleCheck = 0;
   let samplingTime = 0;
-  let renderFrames = 0;
+  let sampleCount = 0;
+  let fastWindows = 0;
+
+  function applyResolution(portrait = false) {
+    const ratio = portrait && lowPower ? Math.min(devicePixelRatio, 1, viewportRatio * 1.2) : viewportRatio * renderScale;
+    if (ratio !== appliedRatio) {
+      appliedRatio = ratio;
+      renderer.setPixelRatio(ratio);
+    }
+  }
 
   function resize() {
     const { width, height } = host.getBoundingClientRect();
@@ -204,31 +235,50 @@ export async function createWorld(host, season = christmas) {
     portraitCamera.aspect = camera.aspect;
     portraitCamera.updateProjectionMatrix();
     camera.updateProjectionMatrix();
+    const maxRatio = lowPower ? .95 : mobile ? 1.05 : 1.48;
+    viewportRatio = Math.min(devicePixelRatio, maxRatio, lowPower ? Math.sqrt(565000 / (width * height)) : Infinity);
+    applyResolution(showingPortrait);
     renderer.setSize(width, height, false);
   }
   new ResizeObserver(resize).observe(host);
   resize();
 
   return {
-    render(state, time, dt, reduced) {
+    render(state, time, dt, reduced, frameInterval = dt) {
       if (showingPortrait) {
         scene.add(lila.root, tiger.root);
         lila.root.visible = tiger.root.visible = true;
         showingPortrait = false;
+        applyResolution();
       }
-      if (mobile && renderFrames < 240) {
-        samplingTime += dt;
-        renderFrames++;
-        if (++scaleCheck === 60) {
-          if (samplingTime / scaleCheck > .037 && renderer.getPixelRatio() > .73) {
-            renderer.setPixelRatio(Math.max(.72, renderer.getPixelRatio() * .86));
+      if ((mobile || lowPower) && frameInterval < .22) {
+        samplingTime += frameInterval;
+        if (++sampleCount >= 45) {
+          const average = samplingTime / sampleCount;
+          if (average > .040) {
+            renderScale = Math.max(.68, renderScale * .88);
+            fastWindows = 0;
+          } else if (average < .025) {
+            if (++fastWindows >= 4) {
+              renderScale = Math.min(1, renderScale + .06);
+              fastWindows = 0;
+            }
+          } else {
+            fastWindows = 0;
           }
-          scaleCheck = 0;
+          applyResolution();
           samplingTime = 0;
+          sampleCount = 0;
         }
       }
       const { player, kitten, yaw, pitch, invited, mischief, collected, finished, cheeseSaved } = state;
       const inside = cottageAt(player.x, player.z);
+      visibleRooms.clear();
+      for (const { cottage, interior, door } of buildings) {
+        interior.visible = cottage === inside || (!inside &&
+          Math.abs(player.x - door.x) < 8 && Math.abs(player.z - door.z) < 10);
+        if (interior.visible) visibleRooms.add(cottage);
+      }
       const upper = upstairs(inside, player.y);
       const stairs = onStairway(inside, player.x, player.z);
       const hide = state.snowHide;
@@ -236,16 +286,16 @@ export async function createWorld(host, season = christmas) {
       roomLight.intensity = indoorLightIntensity;
       animateHearths(reduced ? 0 : time);
       if (inside) {
-        const base = cottageFloor(inside);
+        const building = buildings.find(({ cottage }) => cottage === inside);
+        const base = building.floor;
         const height = upper ? wallHeight : stairs ? Math.max(0, player.y - base - .55) : 0;
         roomLight.position.set(inside.x + (upper ? -1.1 : 0), base + height + 2.66, inside.z);
-        const hearth = cottageFurniture(inside)[0];
-        const point = cottagePoint(inside, hearth.x, hearth.z + .6);
-        hearthLight.position.set(point.x, base + .82, point.z);
+        hearthLight.position.set(building.fireplace.x, base + .82, building.fireplace.z);
       }
       const flicker = reduced ? 0 : Math.sin(time * 13) * 1.7 + Math.sin(time * 43) * .9;
       hearthLight.intensity = inside && !upper ? 9.7 + flicker : 0;
       lila.pose(player, time, player.moving, reduced);
+      girl.root.visible = visibleRooms.has(marleyHouse);
       girl.wave.rotation.z = state.called && !finished && !reduced ? -.83 + Math.sin(time * 7) * .35 : -.15;
       mice.forEach((mouse, i) => {
         mouseModels[i].visible = !state.scared.has(mouse.id);
@@ -265,15 +315,24 @@ export async function createWorld(host, season = christmas) {
         mound.scale.y = hide?.bank.id === id ? 1 - hide.scoops * .17 : state.snowRescued.has(id) ? .68 : 1;
       }
       guests.forEach(({ point, guest, seat }, i) => {
-        const actor = invited.has(point.id) ? seat : { ...point, facing: Math.PI - i * .54 };
+        const atHome = invited.has(point.id);
+        const house = atHome ? marleyHouse : point.cottage;
+        guest.root.visible = !house || visibleRooms.has(house);
+        if (!guest.root.visible) return;
+        const actor = atHome ? seat : { ...point, facing: Math.PI - i * .54 };
         guest.pose({ ...actor, y: floorAt(actor.x, actor.z) }, time + i, false, reduced);
       });
-      for (const [id, group] of props) group.rotation.z = mischief.has(id) && !invited.has(id) ? 1.17 : 0;
+      for (const [id, { group, cottage }] of props) {
+        group.visible = visibleRooms.has(cottage);
+        if (group.visible) group.rotation.z = mischief.has(id) && !invited.has(id) ? 1.17 : 0;
+      }
       for (const [id, prop] of errandProps) {
-        prop.start.visible = !state.errands[id];
-        prop.end.visible = state.errands[id] === 2;
+        prop.start.visible = !state.errands[id] && (!prop.pickupHouse || visibleRooms.has(prop.pickupHouse));
+        prop.end.visible = state.errands[id] === 2 && (!prop.deliveryHouse || visibleRooms.has(prop.deliveryHouse));
       }
       for (const [id, pile] of upstairsProps) {
+        pile.root.visible = visibleRooms.has(pile.cottage);
+        if (!pile.root.visible) continue;
         const messy = mischief.has(id) && !state.houseDone.has(id);
         pile.neat.visible = !messy;
         pile.mess.visible = messy;
@@ -327,6 +386,7 @@ export async function createWorld(host, season = christmas) {
       if (!showingPortrait) {
         portraitScene.add(lila.root, tiger.root);
         showingPortrait = true;
+        applyResolution(true);
       }
       const both = choice === 'both';
       lila.root.visible = both || choice === 'lila';
@@ -384,7 +444,7 @@ function marley(scene) {
   shape(group, sphere, jumper, -.32, 1.24, 0, .118, .25, .106).rotation.z = -.18;
   shape(group, sphere, skin, -.36, 1.02, 0, .08, .10, .08);
   wave.traverse(child => { child.castShadow = false; });
-  return { wave };
+  return { root: group, wave };
 }
 
 function smallAnimal(scene, dog = false) {
@@ -566,7 +626,7 @@ function makeMischiefProp(scene, task) {
     shape(mess, sphere, thread, .73, .129, .07, .129, .129, .129);
   }
   stand.traverse(child => { child.castShadow = false; });
-  return { neat, mess };
+  return { root: stand, cottage: task.cottage, neat, mess };
 }
 
 function makeSnowbank(scene, bank) {
@@ -644,5 +704,5 @@ function makeErrandProp(scene, task) {
     return pile;
   });
   groups[1].visible = false;
-  return { start: groups[0], end: groups[1] };
+  return { start: groups[0], end: groups[1], pickupHouse: task.pickup.cottage, deliveryHouse: task.delivery.cottage };
 }
