@@ -1,0 +1,33 @@
+:root{--base:#121b23;--ink:#fff2e3;--line:#364551;--muted:#bbcad1;--accent:#f4c587}
+.brandmark{color:var(--accent);font-size:19px;border-color:#7b7771}
+.brandmark::before,.brandmark::after{content:none}
+#stage{background:#243753;border-color:#52697a}
+.splash{background-color:#182b3a;background-image:linear-gradient(90deg,#101c29eb 0%,#14243270 43%,transparent 77%),url('./christmas.jpg');background-position:center 53%}
+.intro{max-width:min(55vw,650px);top:48%}
+.intro h1{font-size:clamp(71px,10vw,145px);margin:18px 0 .22em;line-height:.82}
+.intro em{display:block}
+.intro p{max-width:330px}
+.action{position:absolute;bottom:27px;left:50%;transform:translateX(-50%);min-height:40px;gap:8px;white-space:nowrap;padding:7px 12px}
+.action span{font-size:13px}
+.mini,dialog,.toast{background:#182631f2}
+.landmark,.journal-card{background:#213544;border-color:#425767}
+.field-map,.mini canvas{background:#293b4b}
+.journal-card{padding:14px;min-height:100px}
+.journal-card h3{font-size:23px}
+.journal-card .card-location{color:var(--accent);margin:2px 0;font:10px var(--mono)}
+#location-label{text-transform:uppercase}
+.ending{line-height:1.65}
+.ending .primary{margin-top:12px}
+@media(max-width:660px){
+  .splash{background-image:linear-gradient(0deg,#121d2bf6 0%,#14243260 67%,transparent),url('./christmas.jpg');background-position:65% center}
+  .intro{top:auto;bottom:25px;transform:none;max-width:none}
+  .intro h1{font-size:clamp(50px,14vw,90px)}
+  .intro p{max-width:290px}
+  .action{bottom:57px}
+}
+@media(pointer:coarse){.action kbd,#switch-button kbd{display:none}}
+@media(max-height:500px){.intro{top:49%;bottom:auto;transform:translateY(-50%)}.intro h1{font-size:clamp(44px,13vh,60px)}.intro em{display:inline}}
+.chase{position:absolute;top:72px;left:50%;transform:translateX(-50%);max-width:90%;width:max-content;padding:8px 14px;border:1px solid #e6b384;background:#292230ef;border-radius:4px;color:#fff1da;text-align:center;font-weight:650;pointer-events:none}
+.chase + .toast{top:122px}
+.touch-controls .touch-run{position:absolute;left:100%;bottom:2px;width:45px}
+@media(pointer:coarse) and (max-width:660px){.action{bottom:112px}}
