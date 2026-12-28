@@ -1,7 +1,8 @@
 import * as THREE from './vendor/three.module.min.js';
 import { makeCat, shape } from './cats.js?v=10';
 import { loadCatPortraits } from './cat-portraits.js?v=8';
-import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, frozenLake, lakeEdge, gardenLog, walkable } from './village.js?v=10';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, frozenLake, lakeEdge, walkable } from './village.js?v=11';
+import { courses, sampleSegment } from './runner-course.js?v=11';
 import { noise } from './noise.js';
 import { makeCottage, animateHearths } from './cottages.js?v=10';
 import { plantEvergreens } from './evergreens.js?v=10';
@@ -140,6 +141,7 @@ export async function createWorld(host, season = christmas) {
   scene.add(roomLight, hearthLight);
   plantEvergreens(scene, mobile || lowPower, lowPower);
   gardenDetails(scene);
+  const tracks = makeRunnerTracks(scene);
   for (const [x, z] of [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [4, 15.6], [16, 12]]) {
     const post = at(scene, x, z);
     shape(post, box, '#5b4850', 0, .7, 0, .12, 1.4, .12);
@@ -344,21 +346,30 @@ export async function createWorld(host, season = christmas) {
       cover.visible = cheeseSaved && !finished;
 
       const dx = Math.sin(yaw), dz = Math.cos(yaw);
+      const viewHeight = state.run ? floorAt(player.x, player.z) : player.y;
       let distance = .36;
-      const chaseView = state.runnerMode && !inside ? 1 : 0;
+      for (const [id, track] of tracks) {
+        const run = state.run?.course.id === id ? state.run : null;
+        track.root.visible = Boolean(run);
+        if (run && track.reached !== run.reached) {
+          track.reached = run.reached;
+          for (const star of track.stars) star.mesh.visible = star.distance > run.reached;
+        }
+      }
+      const chaseView = state.run && !inside ? 1 : 0;
       runnerBlend = reduced ? chaseView : THREE.MathUtils.lerp(runnerBlend, chaseView, Math.min(1, dt * 5.4));
-      const boom = inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * .98;
+      const boom = inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * 1.16;
       while (distance < boom && walkable(player.x + dx * (distance + .24), player.z + dz * (distance + .24), .13, player.y + 1.2)) distance += .24;
       const x = player.x + dx * distance, z = player.z + dz * distance;
-      let altitude = Math.max(floorAt(x, z) + 1.54, player.y + (inside ? 1.56 : 1.86) +
-        pitch * distance + runnerBlend * 1.06);
+      let altitude = Math.max(floorAt(x, z) + 1.54, viewHeight + (inside ? 1.56 : 1.86) +
+        pitch * distance + runnerBlend * 1.75);
       if (inside && !upper && hasUpperFloor(inside, x, z)) {
         altitude = Math.min(altitude, cottageFloor(inside) + wallHeight - .31);
       }
       const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
       camera.position.lerp(projection.set(x, altitude, z), blend);
       const ahead = 1.6 + runnerBlend * 2.28;
-      camera.lookAt(player.x - dx * ahead, player.y + .89 - pitch * .72 + runnerBlend * .22, player.z - dz * ahead);
+      camera.lookAt(player.x - dx * ahead, viewHeight + .89 - pitch * .72 + runnerBlend * .22, player.z - dz * ahead);
       camera.updateMatrixWorld();
       cameraReady = true;
       snow(reduced ? 0 : dt, time);
@@ -535,16 +546,91 @@ function twilight(scene, season) {
   scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: '#e7e5f0', size: .22, fog: false, transparent: true, opacity: .69, depthWrite: false })));
 }
 
+function makeRunnerTracks(scene) {
+  const wood = new THREE.CylinderGeometry(1, 1, 1, 10);
+  const star = new THREE.OctahedronGeometry(.22);
+  const starMaterial = new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#c4732e', emissiveIntensity: .64 });
+  const plankMaterial = new THREE.MeshStandardMaterial({ color: '#fff' });
+  const markerMaterial = new THREE.MeshBasicMaterial({ color: '#ffda8a' });
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+  return Object.entries(courses).map(([id, course]) => {
+    const root = new THREE.Group();
+    const stars = [];
+    const planks = new THREE.InstancedMesh(box, plankMaterial,
+      course.segments.reduce((sum, item) => sum + Math.ceil(item.length / .65), 0));
+    let index = 0;
+    const finish = course.segments.at(-1);
+    for (const segment of course.segments) {
+      const paving = Math.ceil(segment.length / .65);
+      for (let i = 0; i < paving; i++) {
+        const length = segment.length / paving;
+        const pt = sampleSegment(segment, length * (i + .5));
+        dummy.position.set(pt.x, floorAt(pt.x, pt.z) + .026, pt.z);
+        dummy.rotation.set(0, segment.yaw, 0);
+        dummy.scale.set(2.48, .055, length + .008);
+        dummy.updateMatrix();
+        planks.setMatrixAt(index, dummy.matrix);
+        planks.setColorAt(index++, tint.set(i % 3 === 0 ? '#8c8685' : '#aaa6a1'));
+      }
+      if (segment.hurdle !== null) {
+        const point = sampleSegment(segment, segment.hurdle);
+        const log = at(root, point.x, point.z);
+        log.rotation.y = segment.yaw;
+        shape(log, wood, '#74503b', 0, .26, 0, .26, 2.62, .26).rotation.z = Math.PI / 2;
+        shape(log, sphere, '#e1eff6', 0, .43, 0, 1.27, .136, .225);
+        for (const side of [-1, 1]) {
+          shape(log, wood, '#bd9368', side * 1.318, .26, 0, .21, .025, .21).rotation.z = Math.PI / 2;
+        }
+      }
+      for (const distance of segment.stars) {
+        const point = sampleSegment(segment, distance);
+        const mesh = new THREE.Mesh(star, starMaterial);
+        mesh.position.set(point.x, floorAt(point.x, point.z) + .64, point.z);
+        mesh.scale.set(.88, 1.2, .88);
+        root.add(mesh);
+        stars.push({ mesh, distance: segment.offset + distance });
+      }
+      if (segment.turn || segment === finish) {
+        const signPoint = sampleSegment(segment, segment.length + .70);
+        const sign = at(root, signPoint.x, signPoint.z);
+        sign.rotation.y = segment.yaw;
+        for (const x of [-1.21, 1.21]) {
+          shape(sign, box, '#456579', x, .64, 0, .15, 1.28, .16);
+          shape(sign, box, '#dbeaf4', x, 1.31, 0, .19, .11, .20);
+        }
+        shape(sign, box, '#173949', 0, 1.17, -.12, 1.84, .61, .14);
+        const arrow = new THREE.Shape();
+        if (segment.turn) {
+          const dir = -segment.turn;
+          arrow.moveTo(-.49 * dir, -.08);
+          arrow.lineTo(.14 * dir, -.08);
+          arrow.lineTo(.14 * dir, -.24);
+          arrow.lineTo(.49 * dir, 0);
+          arrow.lineTo(.14 * dir, .24);
+          arrow.lineTo(.14 * dir, .08);
+          arrow.lineTo(-.49 * dir, .08);
+          arrow.closePath();
+        } else {
+          arrow.moveTo(0, .25);
+          arrow.lineTo(.24, 0);
+          arrow.lineTo(0, -.25);
+          arrow.lineTo(-.24, 0);
+          arrow.closePath();
+        }
+        const glyph = new THREE.Mesh(new THREE.ShapeGeometry(arrow), markerMaterial);
+        glyph.position.set(0, 1.17, -.04);
+        sign.add(glyph);
+      }
+    }
+    root.add(planks);
+    root.visible = false;
+    scene.add(root);
+    return [id, { root, stars, reached: -1 }];
+  });
+}
+
 function gardenDetails(scene) {
-  const { x, z, yaw, halfLength, radius } = gardenLog;
-  const log = at(scene, x, z);
-  log.rotation.y = yaw;
-  const cutWood = new THREE.CylinderGeometry(1, 1, 1, 12);
-  shape(log, cutWood, '#74503b', 0, radius, 0, radius, halfLength * 2, radius).rotation.x = Math.PI / 2;
-  shape(log, sphere, '#e1eff6', 0, radius * 1.64, 0, radius * .89, .15, halfLength * .94);
-  for (const side of [-1, 1]) {
-    shape(log, cutWood, '#bd9368', 0, radius, side * halfLength, radius * .78, .022, radius * .78).rotation.x = Math.PI / 2;
-  }
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1), new THREE.MeshStandardMaterial({ roughness: .98 }), 134);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
@@ -553,7 +639,13 @@ function gardenDetails(scene) {
     const radius = 5 + noise(i, 31) * 13;
     const x = Math.cos(ring) * radius, z = -25 + Math.sin(ring) * radius * .53;
     dummy.position.set(x, floorAt(x, z) + .03, z);
-    const size = (pathDistance(x, z) > 1.4 ? .34 : .11) + noise(i, 42) * .18;
+    const onTrack = courses['garden-mouse'].segments.some(segment => {
+      const dx = x - segment.x, dz = z - segment.z;
+      const along = -Math.sin(segment.yaw) * dx - Math.cos(segment.yaw) * dz;
+      const across = Math.cos(segment.yaw) * dx - Math.sin(segment.yaw) * dz;
+      return along >= -.55 && along <= segment.length + .55 && Math.abs(across) < 1.68;
+    });
+    const size = onTrack ? 0 : (pathDistance(x, z) > 1.4 ? .34 : .11) + noise(i, 42) * .18;
     dummy.rotation.set(noise(i, 3), i * 2.4, noise(i, 5));
     dummy.scale.set(size * 1.48, size * .59, size);
     dummy.updateMatrix();

@@ -1,6 +1,6 @@
 # Lila & Tiger
 
-A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shrewsbury, England. Play as Lila with her kitten Tiger beside her. Visit Mango, Lil, and Scrappy, Tiger’s siblings, inside their cottages. Chase a mouse along the paths in Snowdrop’s Garden, pick up the missing ornaments, and shoo the mice from the yard. The village map marks Home, where Marley is hosting Christmas supper, as well as the garden and optional tasks. Every cottage has a furnished upstairs. The Christmas journal lists eight optional village errands and tells you where to deliver the things you find. Follow a snowbank trail to dig Tiger out, or groom him to distract him and build their bond. Dog and mouse chases switch to a higher camera and give Lila a sprint. When Marley calls, get both cats home and keep Tiger away from the Christmas cheese.
+A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shrewsbury, England. Play as Lila with her kitten Tiger beside her. Visit Mango, Lil, and Scrappy, Tiger’s siblings, inside their cottages. Chase a mouse along the paths in Snowdrop’s Garden, pick up the missing ornaments, and shoo the mice from the yard. The village map marks Home, where Marley is hosting Christmas supper, as well as the garden and optional tasks. Every cottage has a furnished upstairs. The Christmas journal lists eight optional village errands and tells you where to deliver the things you find. Follow a snowbank trail to dig Tiger out, or groom him to distract him and build their bond. Dog and mouse chases have dedicated courses. Lila runs forward automatically while you time jumps and turns. When Marley calls, get both cats home and keep Tiger away from the Christmas cheese.
 
 [Play on GitHub Pages](https://amberroseio.github.io/lila-and-tiger/)
 
@@ -8,6 +8,7 @@ A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shre
 - **Look** by dragging the scene or pressing Left and Right. On a desktop, click the scene for mouse-look and press Esc to release it.
 - **Interact** with E or tap the on-screen action. Get close to Tiger to nudge him away from trouble.
 - **See a cat up close** by tapping Lila or Tiger. Press F or select **Cat faces** to see both.
+- **During a chase**, press Left or Right when a turn comes up and Space to jump. On touchscreens, tap the arrow and Jump buttons.
 - **Open the map or journal** with M or J.
 - **On touchscreens**, use the left thumbstick to move, drag the scene to look around, and hold Run to sprint. Tap Jump or press Space on a keyboard to hop onto sofas and tables.
 

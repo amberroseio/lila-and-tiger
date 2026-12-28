@@ -82,7 +82,7 @@
 .runner-cue strong{font:800 clamp(26px,5.5vw,52px)/1.06 var(--sans)}
 .runner-cue span{margin-top:5px;color:#edf8fa;font:640 clamp(12px,1.6vw,16px)/1.2 var(--sans)}
 .touch-layout .runner-cue{top:max(86px,25%)}
-.runner-active #touch-run{display:none}
+.runner-active [data-move="ShiftLeft"]{display:none}
 .edge-arrow{position:absolute;z-index:1;width:38px;height:46px;background:#ffd585;
   clip-path:polygon(50% 0,100% 74%,63% 64%,63% 100%,37% 100%,37% 64%,0 74%);pointer-events:none}
 .action{min-height:50px;padding:8px 17px;border-radius:12px}
@@ -182,3 +182,11 @@
   .touch-layout .topbar{height:48px}
   .touch-layout .footer{height:38px}
 }
+.runner-steer{display:none}
+.runner-active .movement-stick{display:none}
+.runner-active .runner-steer{position:absolute;display:flex;gap:10px;left:max(14px,env(safe-area-inset-left));bottom:var(--dock-bottom,24px)}
+.runner-steer button{width:clamp(56px,15vw,82px);height:clamp(56px,15vw,82px);border:1px solid #d2e7ee;border-bottom:4px solid #638594;border-radius:18px;background:#254656;color:#fff6e6;font:bold clamp(29px,7vw,45px)/1 var(--sans);pointer-events:auto;touch-action:manipulation}
+.runner-steer button:active{transform:translateY(2px);border-bottom-width:2px}
+.runner-active .runner-cue span:empty{display:none}
+.runner-tip,.runner-active+.footer .touch-tip,.runner-active+.footer .control-strip{display:none}
+.touch-layout .runner-active+.footer .runner-tip{display:block;font-size:11px;line-height:1.3}

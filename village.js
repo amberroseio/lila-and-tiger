@@ -229,23 +229,7 @@ export const ornaments = [[-6.4, -22], [-3.4, -30.6], [10.5, -24]].map(([x, z], 
   color: ['#e5505a', '#ffcd66', '#81cff4'][index]
 }));
 export const garden = { id: 'garden', name: 'Snowdrop’s Garden', x: -1, z: -15 };
-export const gardenRoute = [[-1, -17.5], [-5.2, -18.3], [-8.2, -22.4], [-7.8, -27.8], [-3.9, -31.8], [2.4, -34.8],
-  [7.4, -33.3], [11.5, -28.8], [12.6, -23.8], [9.7, -19.6], [5.3, -16.4], [1.4, -18.5]]
-  .map(([x, z]) => ({ x, z }));
-export const gardenMouse = { id: 'garden-mouse', name: 'Garden mouse', ...gardenRoute[0] };
-// A low branch across the first stretch of the mouse trail.
-export const gardenLog = { x: -3.35, z: -17.95, yaw: -.20, halfLength: 1.45, radius: .29 };
-
-export function blocksGardenLog(x, z, height) {
-  const log = gardenLog;
-  if (Math.abs(x - log.x) > 2 || Math.abs(z - log.z) > 2 ||
-      height >= floorAt(log.x, log.z) + log.radius * 2) return false;
-  const dx = x - log.x, dz = z - log.z;
-  const sin = Math.sin(log.yaw), cos = Math.cos(log.yaw);
-  return Math.abs(dx * sin + dz * cos) < log.halfLength + .26 &&
-    Math.abs(dx * cos - dz * sin) < log.radius + .27;
-}
-
+export const gardenMouse = { id: 'garden-mouse', name: 'Garden mouse', x: -1, z: -17.5 };
 export const cheese = { id: 'cheese', name: 'Christmas cheese', x: 2.6, z: 27.5 };
 
 const solids = cottages.map(cottage => {

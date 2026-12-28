@@ -1,5 +1,6 @@
-import { places, ornaments, mice, dogs, home, cheese, garden, gardenRoute, gardenMouse, gardenLog, blocksGardenLog, cottageAt, cottagePoint, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=10';
+import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=11';
 import { drawMap, mapTargets, pickTarget } from './map.js?v=10';
+import { courses, createRun, runnerTurn, runnerJump, jumpHeight, sampleCourse, sampleSegment, advanceRun } from './runner-course.js?v=11';
 import { steerOnIce } from './ice-motion.js';
 
 const $ = id => document.getElementById(id);
@@ -11,13 +12,16 @@ const keys = new Set();
 const thumbstick = { pointer: null, side: 0, front: 0 };
 const joystick = $('movement-stick');
 const chaseRange = 2.6;
+const params = new URLSearchParams(location.search);
+const previewChoice = params.get('runner');
+const runnerPreview = previewChoice === 'mouse' ? 'garden-mouse' : previewChoice === 'dog' ? 'dog-1' : null;
 const storage = 'lila-and-tiger-christmas-v1';
 const actor = (x, z) => ({ x, z, y: floorAt(x, z), facing: 0, moving: false, steps: 0, grounded: true, jumpVelocity: 0, vx: 0, vz: 0, skidding: false, shookTree: false });
 const state = {
   player: actor(0, 21), kitten: actor(1.45, 22), yaw: .12, pitch: .12,
   invited: new Set(), collected: new Set(), scared: new Set(), mischief: new Set(), stopped: new Set(), houseDone: new Set(), snowRescued: new Set(),
-  runnerMode: null, runnerTarget: null, runnerHazard: null, snowHide: null, trackedErrand: null, errands: {}, snowyTiger: false, bond: 0, calmUntil: 0, treeSnow: null,
-  gardenEntered: false, gardenMouseChased: false, gardenMouseActor: { ...actor(gardenMouse.x, gardenMouse.z), checkpoint: 1 }, called: false, cheeseSaved: false, finished: false, chase: null,
+  runnerMode: null, run: null, snowHide: null, trackedErrand: null, errands: {}, snowyTiger: false, bond: 0, calmUntil: 0, treeSnow: null,
+  gardenEntered: false, gardenMouseChased: false, gardenMouseActor: actor(gardenMouse.x, gardenMouse.z), called: false, cheeseSaved: false, finished: false, chase: null,
   mouseActors: mice.map(m => ({ ...actor(m.x, m.z), bolting: false })),
   dogActors: dogs.map(d => actor(d.x, d.z))
 };
@@ -51,6 +55,7 @@ function resume() {
 }
 
 function save() {
+  if (runnerPreview) return;
   try {
     localStorage.setItem(storage, JSON.stringify({
       invited: [...state.invited], collected: [...state.collected], scared: [...state.scared],
@@ -85,7 +90,6 @@ function nextTarget() {
     const cottage = cottageAt(kitten.x, kitten.z);
     return { ...kitten, cottage, upstairs: upstairs(cottage, kitten.y), name: 'Tiger' };
   }
-  if (state.runnerMode === 'mouse' && state.runnerTarget) return state.runnerTarget;
   if (state.finished) return null;
   if (state.called) return state.cheeseSaved ? home : cheese;
   const neighbor = places.find(p => !state.invited.has(p.id));
@@ -97,8 +101,9 @@ function nextTarget() {
 }
 
 function currentTarget() {
+  if (state.run || runnerPreview) return null;
   if (selected && !mapTargets(state).some(mark => mark.id === selected.id && !state.invited.has(mark.id))) selected = null;
-  if (state.chase || state.snowHide || state.runnerMode) return nextTarget();
+  if (state.chase || state.snowHide) return nextTarget();
   if (selected?.errand) return errandTarget(errands.find(item => item.id === selected.errand), state.errands[selected.errand]) || nextTarget();
   if (selected?.id === gardenMouse.id) return { ...state.gardenMouseActor, id: gardenMouse.id, name: gardenMouse.name };
   const room = cottageAt(state.player.x, state.player.z);
@@ -314,9 +319,8 @@ function showPanel(name) {
 
 function move(cat, dx, dz, padding, altitude) {
   const x = cat.x, z = cat.z;
-  const isPlayer = cat === state.player;
-  if (walkable(x + dx, z, padding, altitude) && (!isPlayer || !blocksGardenLog(x + dx, z, altitude))) cat.x += dx;
-  if (walkable(cat.x, z + dz, padding, altitude) && (!isPlayer || !blocksGardenLog(cat.x, z + dz, altitude))) cat.z += dz;
+  if (walkable(x + dx, z, padding, altitude)) cat.x += dx;
+  if (walkable(cat.x, z + dz, padding, altitude)) cat.z += dz;
   const covered = distance(cat, { x, z });
   cat.moving = covered > .001;
   if (altitude === undefined) cat.y = floorAt(cat.x, cat.z);
@@ -341,13 +345,11 @@ function approach(cat, point, speed, dt, padding = .27) {
 
 function advanceLila(dt) {
   const { player } = state;
-  const runner = state.runnerMode && !state.chase;
-  const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + thumbstick.side;
-  const turning = Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight')) - (runner ? strafe : 0);
+  const turning = Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'));
   state.yaw += turning * dt * 3.05;
   const front = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) + thumbstick.front;
-  const side = runner ? 0 : strafe;
-  player.running = Boolean(state.runnerMode || keys.has('ShiftLeft') || keys.has('ShiftRight'));
+  const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + thumbstick.side;
+  player.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const scale = (player.running ? 8.3 : 4.25) / Math.max(1, Math.hypot(front, side));
   const previousY = player.y;
   const priorRoom = cottageAt(player.x, player.z);
@@ -374,7 +376,7 @@ function advanceLila(dt) {
     player.y = nextY;
     player.jumpVelocity -= 14.4 * dt;
   }
-  if (!player.moving && (runner || turning || drag || document.pointerLockElement)) player.facing += Math.atan2(Math.sin(state.yaw - player.facing), Math.cos(state.yaw - player.facing)) * Math.min(1, dt * 15);
+  if (!player.moving && (turning || drag || document.pointerLockElement)) player.facing += Math.atan2(Math.sin(state.yaw - player.facing), Math.cos(state.yaw - player.facing)) * Math.min(1, dt * 15);
   if (!visitedIce && isLakeIce(player.x, player.z)) {
     visitedIce = true;
     notify('Frozen Lake', 'You’re on ice!', 'Let go to glide, or steer against the slide to slow down.');
@@ -384,7 +386,9 @@ function advanceLila(dt) {
 }
 
 function jump() {
-  if (!playing || panel.open || portrait || !state.player.grounded) return;
+  if (!playing || panel.open || portrait) return;
+  if (state.run) return runnerJump(state.run);
+  if (!state.player.grounded) return;
   state.player.grounded = false;
   state.player.jumpVelocity = 6.65;
   state.player.shookTree = false;
@@ -475,71 +479,82 @@ function advanceTiger(dt) {
   }
 }
 
-function advanceAnimals(dt) {
-  state.runnerMode = null;
-  state.runnerTarget = null;
-  state.runnerHazard = null;
-  if (state.snowHide) return;
-  mice.forEach((mouse, index) => {
-    const cat = state.mouseActors[index];
-    if (state.scared.has(mouse.id)) return;
-    if (distance(state.player, cat) < 2.55) cat.bolting = true;
-    if (!cat.bolting) return;
-    const exit = { x: mouse.exitX, z: mouse.exitZ };
-    approach(cat, exit, 4.6, dt, .12);
-    if (distance(cat, exit) < .25) {
-      state.scared.add(mouse.id);
-      save();
-      notify('Yard', 'Mouse chased away', state.scared.size + ' / ' + mice.length + ' mice have scurried out of the yard.');
-    } else if (distance(state.player, cat) < 11 &&
-      (!state.runnerTarget || distance(state.player, cat) < distance(state.player, state.runnerTarget))) {
-      state.runnerMode = 'mouse';
-      state.runnerTarget = { ...cat, id: mouse.id, name: mouse.name };
-    }
-  });
-  const runner = state.gardenMouseActor;
-  if (state.gardenEntered && !state.gardenMouseChased) {
-    const goal = gardenRoute[runner.checkpoint];
-    const gap = distance(runner, state.player);
-    if (goal && gap < 9 && (runner.checkpoint > 1 || gap < 4.6)) {
-      state.runnerMode = 'mouse';
-      const catchable = runner.checkpoint >= 5 && gap < 1.5;
-      if (!catchable) approach(runner, goal, 6, dt, .12);
-      else runner.moving = false;
-      if (distance(runner, goal) < .17) runner.checkpoint++;
-      state.runnerTarget = { ...runner, id: gardenMouse.id, name: gardenMouse.name };
-      state.runnerHazard = gardenLog;
-    } else runner.moving = false;
+function startRunner(id) {
+  const course = courses[id];
+  state.run = createRun(course);
+  state.runnerMode = id.startsWith('dog-') ? 'dog' : 'mouse';
+  const start = course.segments[0];
+  Object.assign(state.player, actor(start.x, start.z), { facing: start.yaw });
+  state.yaw = start.yaw;
+  state.pitch = .12;
+  trail.length = 0;
+  $('toast').hidden = true;
+  drag = null;
+  resetThumbstick();
+  if (document.pointerLockElement === scene) document.exitPointerLock();
+}
+
+function putRunnerActor(character, point, height, moving, dt) {
+  character.steps += distance(character, point);
+  Object.assign(character, point, { y: floorAt(point.x, point.z) + height, moving, running: moving });
+  if (character === state.player) {
+    const angle = point.facing - state.yaw;
+    state.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * Math.min(1, dt * 13);
   }
-  dogs.forEach((dog, index) => {
-    const cat = state.dogActors[index];
-    const inTerritory = !cottageAt(state.player.x, state.player.z) && distance(state.player, dog) < 10.5;
-    const nearby = distance(state.player, cat);
-    if (inTerritory && nearby < 8.7) {
-      state.runnerMode = 'dog';
-      state.runnerTarget = home;
-      state.runnerHazard = null;
-    }
-    approach(cat, inTerritory ? state.player : dog, inTerritory ? 5.45 : 3.3, dt, .48);
-    if (inTerritory && nearby < .85) {
-      Object.assign(state.player, actor(0, 21));
-      Object.assign(state.kitten, actor(1.45, 22));
-      Object.assign(cat, actor(dog.x, dog.z));
-      if (state.chase) state.chase = null;
-      state.runnerMode = null;
-      state.runnerTarget = null;
-      trail.length = 0;
-      notify('Back home', 'That was close', 'Lila and Tiger dashed back to the porch. You can go out again.');
-    }
-  });
+}
+
+function advanceRunner(dt) {
+  const { run, player, kitten, runnerMode } = state;
+  advanceRun(run, dt);
+  const { course, index, distance: along } = run;
+  const moving = run.age >= 1 && !run.retry && !run.done;
+  const segment = course.segments[index];
+  const journey = segment.offset + along;
+  putRunnerActor(player, { ...sampleSegment(segment, along), facing: segment.yaw }, jumpHeight(run), moving, dt);
+  const follower = sampleCourse(course, journey - 1.05);
+  follower.x += Math.cos(follower.facing) * .68;
+  follower.z -= Math.sin(follower.facing) * .68;
+  putRunnerActor(kitten, follower, jumpHeight(run) * .72, moving, dt);
+  const yardIndex = mice.findIndex(mouse => mouse.id === course.id);
+  const dogIndex = runnerMode === 'dog' ? Number(course.id.at(-1)) : -1;
+  const animal = dogIndex >= 0 ? state.dogActors[dogIndex] :
+    yardIndex >= 0 ? state.mouseActors[yardIndex] : state.gardenMouseActor;
+  const opponent = sampleCourse(course, journey + (dogIndex >= 0 ? -3.2 : 3.4));
+  if (dogIndex >= 0 && journey < 3.2) Object.assign(opponent, sampleSegment(course.segments[0], journey - 3.2));
+  putRunnerActor(animal, opponent, 0, moving, dt);
+  if (!run.done) return;
+  const title = runnerMode === 'dog' ? 'You outran the dog!' : 'Mouse chased away!';
+  if (course.id === gardenMouse.id) state.gardenMouseChased = true;
+  if (yardIndex >= 0) state.scared.add(course.id);
+  if (dogIndex >= 0) Object.assign(animal, actor(dogs[dogIndex].x, dogs[dogIndex].z));
+  state.run = null;
+  state.runnerMode = null;
+  player.running = false;
+  kitten.running = false;
+  trail.length = 0;
+  save();
+  notify('Chase complete', title, 'You picked up ' + run.collected + ' of ' + course.starCount + ' snow stars' +
+    (course.id === gardenMouse.id && !runnerPreview ? '. Find the three ornaments for Snowdrop.' : '.'));
+}
+
+function advanceAnimals() {
+  if (runnerPreview || state.snowHide || state.chase || cottageAt(state.player.x, state.player.z)) return;
+  if (!state.finished) {
+    const mouse = mice.find(item => !state.scared.has(item.id) && distance(state.player, item) < 2.6);
+    if (mouse) return startRunner(mouse.id);
+    if (state.gardenEntered && !state.gardenMouseChased && distance(state.player, gardenMouse) < 3.2) return startRunner(gardenMouse.id);
+  }
+  const dogIndex = dogs.findIndex(dog => distance(state.player, dog) < 6.8);
+  if (dogIndex >= 0) startRunner('dog-' + dogIndex);
 }
 
 function tasks() {
+  if (runnerPreview) return;
   if (!state.gardenEntered && distance(state.player, garden) < 3.6) {
     state.gardenEntered = true;
     if (selected?.id === garden.id) selected = null;
     save();
-    notify('Snowdrop’s Garden', 'Chase the mouse!', 'Get close to sprint after it. Follow the turns and look for three dropped ornaments.');
+    notify('Snowdrop’s Garden', 'A mouse on the trail', 'Go near the mouse to start the run.');
   }
   if (state.chase || state.snowHide || state.runnerMode) return;
   const { player, kitten } = state;
@@ -578,6 +593,12 @@ function tasks() {
 }
 
 function getAction() {
+  if (state.run) return null;
+  if (runnerPreview) return { label: 'Run again', run: () => {
+    Object.assign(state.gardenMouseActor, actor(gardenMouse.x, gardenMouse.z));
+    state.gardenMouseChased = false;
+    startRunner(runnerPreview);
+  } };
   const { player, kitten, snowHide } = state;
   if (snowHide?.hidden && distance(player, snowHide.bank) < 2.05) {
     return { label: 'Dig out Tiger (' + snowHide.scoops + ' / 3)', run() {
@@ -606,14 +627,6 @@ function getAction() {
   } };
   if (state.snowHide) return null;
   if (state.finished) return villageErrandAction() || groomingAction();
-  const runner = state.gardenMouseActor;
-  if (state.gardenEntered && !state.gardenMouseChased && runner.checkpoint >= 5 && distance(state.player, runner) < 1.65) {
-    return { label: 'Shoo the garden mouse', run: () => {
-      state.gardenMouseChased = true;
-      save();
-      notify('Snowdrop’s Garden', 'Mouse chased away', 'The mouse scurries into the bushes. Bring any missing ornaments to Snowdrop.');
-    } };
-  }
   const ornament = ornaments.find(o => state.gardenEntered && !state.collected.has(o.id) && distance(state.player, o) < 1.65);
   if (ornament) return { label: 'Pick up ' + ornament.name.toLowerCase(), run: () => {
     state.collected.add(ornament.id);
@@ -706,8 +719,8 @@ function interact() {
 function goalCopy(target, destination, meters) {
   if (state.snowHide?.hidden) return ['Find Tiger', 'Follow the pawprints, then dig him out.'];
   if (state.chase) return ['Catch Tiger', state.chase.point.tempting || 'Keep him away from the Christmas cheese.'];
-  if (state.runnerMode === 'dog') return ['Run from the dog!', 'Steer Lila toward a house or back to the village.'];
-  if (state.runnerMode === 'mouse') return ['Chase the mouse!', 'Follow it down the path.'];
+  if (state.run) return [state.runnerMode === 'dog' ? 'Outrun the dog' : 'Chase the mouse',
+    'Snow stars ' + state.run.collected + ' / ' + state.run.course.starCount];
   if (!destination) return null;
   const distanceLabel = meters + ' m';
   if (destination.name.startsWith('Upstairs ·')) return ['Go upstairs', destination.name.slice(11) + ' · ' + distanceLabel];
@@ -739,31 +752,28 @@ function goalProgress(target) {
 
 function updateRunnerCue() {
   const cue = $('runner-cue');
-  const { player, yaw, runnerMode, runnerTarget, runnerHazard } = state;
-  cue.hidden = !runnerMode || !runnerTarget || Boolean(state.chase);
-  stage.classList.toggle('runner-active', !cue.hidden);
-  if (cue.hidden) return;
-  const angleTo = target => {
-    const angle = yaw - Math.atan2(player.x - target.x, player.z - target.z);
-    return Math.atan2(Math.sin(angle), Math.cos(angle));
-  };
-  const touch = touchDevice();
-  let title = 'Keep running';
-  let instruction = touch ? 'Push the thumbstick forward' : 'Hold W or ↑';
-  const angle = angleTo(runnerTarget);
-  if (runnerHazard && player.grounded && distance(player, runnerHazard) < 4.3 &&
-      Math.abs(angleTo(runnerHazard)) < .44) {
+  const run = state.run;
+  cue.hidden = !run;
+  stage.classList.toggle('runner-active', Boolean(run));
+  if (!run) return;
+  const segment = run.course.segments[run.index];
+  const remaining = segment.length - run.distance;
+  const toLog = segment.hurdle === null ? Infinity : segment.hurdle - run.distance;
+  let title = 'Follow the trail', instruction = '';
+  if (run.age < 1) {
+    title = 'Ready, Lila?';
+    instruction = 'She runs on her own';
+  } else if (run.retry) {
+    title = run.missed;
+    instruction = 'Try this stretch again';
+  } else if (toLog > 0 && toLog < 3.6 && run.jumpTime === null) {
     title = 'Jump!';
-    instruction = touch ? 'Tap Jump to clear the log' : 'Press Space to clear the log';
-  } else if (runnerMode === 'mouse' && runnerTarget.id === gardenMouse.id &&
-      runnerTarget.checkpoint >= 5 && distance(player, runnerTarget) < 1.65) {
-    title = 'Shoo the mouse!';
-    instruction = touch ? 'Tap the action button' : 'Press E';
-  } else if (Math.abs(angle) > .46) {
-    const left = angle < 0;
-    title = left ? '← Turn left' : 'Turn right →';
-    instruction = touch ? 'Push the thumbstick ' + (left ? 'left' : 'right') :
-      'Hold ' + (left ? '←' : '→') + ' to turn';
+    instruction = touchDevice() ? 'Tap Jump' : 'Press Space';
+  } else if (segment.turn && remaining < 4.8 && (segment.hurdle === null || toLog <= 0)) {
+    const left = segment.turn > 0;
+    title = run.turn ? 'Turn ready' : left ? '← Turn left' : 'Turn right →';
+    instruction = run.turn ? '' : touchDevice() ? 'Tap the ' + (left ? 'left' : 'right') + ' arrow' :
+      'Press ' + (left ? '←' : '→');
   }
   const heading = cue.querySelector('strong'), detail = cue.querySelector('span');
   if (heading.textContent !== title) heading.textContent = title;
@@ -780,7 +790,7 @@ function updateHud() {
   $('location-label').textContent = (inside ? inside.name + (upstairs(inside, player.y) ? ' · Upstairs' : '') : null) ?? (isLakeIce(player.x, player.z) ? frozenLake.name : inGarden ? 'Snowdrop’s Garden' : nearest?.place || nearest?.name || 'Lantern Hollow');
   const target = currentTarget();
   const house = target?.id === home.id ? cottageAt(home.x, home.z) : target?.cottage;
-  let destination = target;
+  let destination = state.run ? null : target;
   const wantsUpstairs = house === inside && Boolean(target?.decoration || target?.upstairs);
   const onStairs = onStairway(inside, player.x, player.z);
   const aboveGround = upstairs(inside, player.y);
@@ -808,7 +818,9 @@ function updateHud() {
     if (detail.textContent !== copy[1]) detail.textContent = copy[1];
   }
   const meter = $('goal-progress');
-  const count = document.body.classList.contains('touch-layout') && goalProgress(target);
+  const run = state.run;
+  const count = run ? [Math.floor(run.reached), Math.ceil(run.course.total), 'Chase progress'] :
+    document.body.classList.contains('touch-layout') && goalProgress(target);
   meter.hidden = !count;
   if (count) {
     const [value, max, label] = count;
@@ -877,10 +889,13 @@ function step(now) {
   const tick = dt / count;
   for (let i = 0; i < count; i++) {
     elapsed += tick;
-    advanceLila(tick);
-    advanceTiger(tick);
-    if (!state.finished) advanceAnimals(tick);
-    tasks();
+    if (state.run) advanceRunner(tick);
+    else {
+      advanceLila(tick);
+      advanceTiger(tick);
+      advanceAnimals();
+      tasks();
+    }
   }
   world.render(state, elapsed, dt, reduced.matches, interval);
   hudTime += dt;
@@ -903,7 +918,7 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=10');
+    const { createWorld } = await import('./world.js?v=11');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
@@ -912,8 +927,12 @@ async function begin() {
     syncTouchLayout();
     scene.tabIndex = -1;
     scene.focus({ preventScroll: true });
+    if (runnerPreview) {
+      state.gardenEntered = true;
+      startRunner(runnerPreview);
+    }
     requestGameFrame();
-    if (!state.finished) notify('Christmas Eve', 'Marley is getting supper ready',
+    if (!runnerPreview && !state.finished) notify('Christmas Eve', 'Marley is getting supper ready',
       touchDevice() ? 'Drag the left stick to move. Swipe the snowy scene to look around.' :
         'Use W, A, S, D to move and drag the scene to look around.');
   } catch (error) {
@@ -978,6 +997,11 @@ window.addEventListener('keydown', event => {
     if (event.code === 'Escape') closePortrait();
     return;
   }
+  if (state.run && ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(event.code)) {
+    event.preventDefault();
+    if (!event.repeat) runnerTurn(state.run, ['ArrowLeft', 'KeyA'].includes(event.code) ? 1 : -1);
+    return;
+  }
   if (!event.repeat && event.code === 'KeyE') interact();
   if (!event.repeat && event.code === 'KeyG') groomTiger();
   if (event.code === 'Space' && !event.target.closest?.('button')) {
@@ -1009,7 +1033,7 @@ scene.addEventListener('pointerdown', event => {
   scene.setPointerCapture(event.pointerId);
 });
 scene.addEventListener('pointermove', event => {
-  if (drag?.id !== event.pointerId) return;
+  if (drag?.id !== event.pointerId || state.run) return;
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
   state.yaw -= dx * (event.pointerType === 'touch' ? .009 : .0065);
   state.pitch = Math.max(-.24, Math.min(.40, state.pitch + dy * .003));
@@ -1032,6 +1056,14 @@ scene.addEventListener('pointerup', event => {
     return;
   }
   if (drag?.id !== event.pointerId) return;
+  if (state.run) {
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    drag = null;
+    if (event.pointerType === 'mouse') return;
+    if (Math.abs(dx) > 27 && Math.abs(dx) > Math.abs(dy)) runnerTurn(state.run, dx < 0 ? 1 : -1);
+    else if (dy < -27) jump();
+    return;
+  }
   const tapped = drag.travel < 7;
   drag = null;
   if (!tapped) return;
@@ -1076,7 +1108,7 @@ function steerThumbstick(event) {
 }
 
 joystick.addEventListener('pointerdown', event => {
-  if (!playing || portrait || panel.open || thumbstick.pointer !== null || event.button !== 0) return;
+  if (!playing || portrait || state.run || panel.open || thumbstick.pointer !== null || event.button !== 0) return;
   event.preventDefault();
   thumbstick.pointer = event.pointerId;
   joystick.setPointerCapture(event.pointerId);
@@ -1099,6 +1131,12 @@ for (const button of document.querySelectorAll('[data-move]')) {
   }
 }
 
-resume();
+for (const turn of document.querySelectorAll('[data-turn]')) {
+  turn.addEventListener('click', () => {
+    if (state.run) runnerTurn(state.run, Number(turn.dataset.turn));
+  });
+}
+
+if (!runnerPreview) resume();
 progress();
-if (new URLSearchParams(location.search).get('play') === '1') begin();
+if (params.get('play') === '1') begin();
