@@ -5,7 +5,7 @@ let portraitMaterial;
 
 export async function loadCatPortraits() {
   try {
-    const faceMap = await new THREE.TextureLoader().loadAsync(new URL('./cat-faces.jpg', import.meta.url).href);
+    const faceMap = await new THREE.TextureLoader().loadAsync(new URL('./cat-faces-v2.jpg', import.meta.url).href);
     faceMap.colorSpace = THREE.SRGBColorSpace;
     faceMap.anisotropy = 4;
     atlas = faceMap;
@@ -17,11 +17,11 @@ export async function loadCatPortraits() {
 // Eye centers and nose height on the six-cell atlas, in pixels.
 const features = {
   lila: [269, 291, 85, 390],
-  tiger: [777, 310, 77, 406],
-  mango: [1280, 302, 78, 389],
-  lil: [265, 813, 76, 905],
-  snowdrop: [770, 798, 87, 897],
-  scrappy: [1281, 818, 76, 909]
+  tiger: [777, 301, 77, 396],
+  mango: [1280, 297, 78, 386],
+  lil: [265, 803, 76, 899],
+  snowdrop: [770, 792, 87, 889],
+  scrappy: [1281, 808, 76, 898]
 };
 
 export function applyCatPortrait(geometry, material, key) {
@@ -34,12 +34,14 @@ export function applyCatPortrait(geometry, material, key) {
   for (let i = 0; i < vertices.count; i++) {
     const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
     const dx = x / .129 * eyeHalfSpan;
-    const dy = (.898 - y) / .100 * (noseY - eyeY);
+    const heightFromEyes = (.898 - y) / .100;
+    const stretch = .71 + .29 * Math.min(1, Math.abs(heightFromEyes));
+    const dy = heightFromEyes * stretch * (noseY - eyeY);
     uvs.push((center + dx) / width, 1 - (eyeY + dy) / height);
     const front = smooth(-z, .527, .658);
     const radius = Math.hypot(x / .242, (y - .865) / .192);
     const boundary = (1 - smooth(radius, .77, 1.055));
-    const jaw = smooth(y, .700, .747), brow = 1 - smooth(y, .992, 1.072);
+    const jaw = smooth(y, .700, .747), brow = 1 - smooth(y, .979, 1.047);
     weights.push(front * boundary * jaw * brow);
   }
   geometry.setAttribute('portraitUV', new THREE.Float32BufferAttribute(uvs, 2));

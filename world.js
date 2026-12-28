@@ -1,10 +1,10 @@
 import * as THREE from './vendor/three.module.min.js';
-import { makeCat, shape } from './cats.js?v=4';
-import { loadCatPortraits } from './cat-portraits.js';
-import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, gardenMouse, walkable } from './village.js?v=2';
+import { makeCat, shape } from './cats.js?v=5';
+import { loadCatPortraits } from './cat-portraits.js?v=5';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, gardenMouse, walkable } from './village.js?v=5';
 import { noise } from './noise.js';
-import { makeCottage } from './cottages.js?v=3';
-import { plantEvergreens } from './evergreens.js?v=2';
+import { makeCottage } from './cottages.js?v=5';
+import { plantEvergreens } from './evergreens.js?v=5';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -175,6 +175,13 @@ export async function createWorld(host, season = christmas) {
   cover.castShadow = cheeseWedge.castShadow = false;
   const snow = winterParticles(scene, season.snowfall);
   const projection = new THREE.Vector3();
+  const picking = new THREE.Raycaster();
+  const clickPoint = new THREE.Vector2();
+  const hitBall = new THREE.Sphere();
+  const hitPoint = new THREE.Vector3();
+  let portraitScene;
+  let showingPortrait = false;
+  const portraitCamera = new THREE.PerspectiveCamera(32, 1, .04, 20);
   let cameraReady = false;
   let indoorLightIntensity = 0;
   let scaleCheck = 0;
@@ -186,6 +193,8 @@ export async function createWorld(host, season = christmas) {
     if (!width || !height) return;
     camera.aspect = width / height;
     camera.fov = width < height ? 64 : 56;
+    portraitCamera.aspect = camera.aspect;
+    portraitCamera.updateProjectionMatrix();
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
   }
@@ -194,6 +203,11 @@ export async function createWorld(host, season = christmas) {
 
   return {
     render(state, time, dt, reduced) {
+      if (showingPortrait) {
+        scene.add(lila.root, tiger.root);
+        lila.root.visible = tiger.root.visible = true;
+        showingPortrait = false;
+      }
       if (mobile && renderFrames < 240) {
         samplingTime += dt;
         renderFrames++;
@@ -232,7 +246,7 @@ export async function createWorld(host, season = christmas) {
       const dx = Math.sin(yaw), dz = Math.cos(yaw);
       let distance = .36;
       const boom = inside ? 3.3 : 4.15;
-      while (distance < boom && walkable(player.x + dx * (distance + .24), player.z + dz * (distance + .24), .13)) distance += .24;
+      while (distance < boom && walkable(player.x + dx * (distance + .24), player.z + dz * (distance + .24), .13, player.y + 1.2)) distance += .24;
       const x = player.x + dx * distance, z = player.z + dz * distance;
       const altitude = Math.max(floorAt(x, z) + 1.54, player.y + (inside ? 1.69 : 1.86) + pitch * distance);
       const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
@@ -242,6 +256,51 @@ export async function createWorld(host, season = christmas) {
       cameraReady = true;
       snow(reduced ? 0 : dt, time);
       renderer.render(scene, camera);
+    },
+    pickCat(x, y) {
+      clickPoint.set(x * 2 - 1, 1 - y * 2);
+      picking.setFromCamera(clickPoint, camera);
+      let closest = Infinity;
+      let selected;
+      for (const [id, model, height, radius] of [['lila', lila, .83, .48], ['tiger', tiger, .52, .35]]) {
+        const { position } = model.root;
+        hitBall.center.set(position.x, position.y + height, position.z);
+        hitBall.radius = radius;
+        if (!picking.ray.intersectSphere(hitBall, hitPoint)) continue;
+        const length = picking.ray.origin.distanceTo(hitPoint);
+        if (length < closest) {
+          closest = length;
+          selected = id;
+        }
+      }
+      return selected;
+    },
+    portrait(choice, time, reduced) {
+      if (!portraitScene) portraitScene = portraitLighting();
+      if (!showingPortrait) {
+        portraitScene.add(lila.root, tiger.root);
+        showingPortrait = true;
+      }
+      const both = choice === 'both';
+      lila.root.visible = both || choice === 'lila';
+      tiger.root.visible = both || choice === 'tiger';
+      const pose = { z: 0, facing: 0, steps: 0, portrait: true };
+      const motion = reduced ? 0 : time;
+      lila.pose({ ...pose, x: both ? .39 : 0, y: 0 }, motion, false, reduced);
+      tiger.pose({ ...pose, x: both ? -.39 : 0, y: both ? .34 : .31 }, motion * .92, false, reduced);
+      const aspect = portraitCamera.aspect;
+      if (both && aspect < .76) {
+        lila.pose({ ...pose, x: .19, y: .36 }, motion, false, reduced);
+        tiger.pose({ ...pose, x: -.19, y: .04, z: -.18 }, motion * .92, false, reduced);
+      }
+      const width = both ? (aspect < .76 ? .86 : 1.65) : .79;
+      const height = both && aspect < .76 ? 1.06 : .94;
+      const verticalSpan = Math.max(height, width / aspect);
+      const distance = verticalSpan / (2 * Math.tan(THREE.MathUtils.degToRad(portraitCamera.fov / 2)));
+      const aim = both && aspect < .76 ? 1.02 : choice === 'tiger' ? 1.03 : 1.11;
+      portraitCamera.position.set(0, aim + .035, -.69 - distance);
+      portraitCamera.lookAt(0, aim, -.71);
+      renderer.render(portraitScene, portraitCamera);
     },
     project(point, height = 1.66) {
       projection.set(point.x, floorAt(point.x, point.z) + height, point.z).project(camera);
@@ -408,4 +467,18 @@ function gardenDetails(scene) {
     new THREE.MeshBasicMaterial({ transparent: true, map: texture, side: THREE.DoubleSide }));
   sign.position.z = .084;
   plaque.add(sign);
+}
+
+function portraitLighting() {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#222c38');
+  scene.add(new THREE.HemisphereLight('#e1e8fa', '#8b7974', 2.05));
+  const key = new THREE.DirectionalLight('#ffe4cb', 1.72);
+  key.position.set(-3.2, 5, -5);
+  const fill = new THREE.DirectionalLight('#cbdcff', .74);
+  fill.position.set(4, 1.4, -3);
+  const rim = new THREE.DirectionalLight('#f2c5a5', 1.02);
+  rim.position.set(.9, 3, 3);
+  scene.add(key, fill, rim);
+  return scene;
 }

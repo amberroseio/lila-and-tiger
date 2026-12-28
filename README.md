@@ -7,8 +7,9 @@ A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shre
 - **Walk** with W, A, S, D. Hold Shift to run.
 - **Look** by dragging the scene or pressing Left and Right. On a desktop, click the scene for mouse-look and press Esc to release it.
 - **Interact** with E or tap the on-screen action. Get close to Tiger to nudge him away from trouble.
+- **See a cat up close** by tapping Lila or Tiger. Press F or select **Cat faces** to see both.
 - **Open the map or journal** with M or J.
-- **On touchscreens**, use Up and Down to walk, Left and Right to turn, and Run to sprint. Drag the scene to look around.
+- **On touchscreens**, use the left thumbstick to move, drag the scene to look around, and hold Run to sprint. Tap Jump or press Space on a keyboard to hop onto sofas and tables.
 
 Task progress saves to the browser. Use Controls to restart Christmas Eve.
 

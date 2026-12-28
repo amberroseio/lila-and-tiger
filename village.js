@@ -46,8 +46,8 @@ export function cottageWalls(c) {
 export function cottageFurniture(c) {
   return [
     { id: 'fireplace', x: 0, z: -c.d / 2 + .60, w: 2.8, d: 1.10 },
-    { id: 'bench', x: -c.w / 2 + 1.02, z: -.4, w: 1.30, d: 3.20 },
-    { id: 'table', x: c.w / 2 - 2.48, z: -.70, w: 2.36, d: 2.06 },
+    { id: 'bench', x: -c.w / 2 + 1.02, z: -.4, w: 1.30, d: 3.20, top: .875 },
+    { id: 'table', x: c.w / 2 - 2.48, z: -.70, w: 2.36, d: 2.06, top: 1.20 },
     { id: 'cabinet', x: c.w / 2 - 1.86, z: -c.d / 2 + .72, w: 2.14, d: .94 }
   ];
 }
@@ -131,12 +131,29 @@ export const cheese = { id: 'cheese', name: 'Christmas cheese', x: 2.6, z: 27.5 
 
 const solids = cottages.map(cottage => ({ cottage, boxes: [...cottageWalls(cottage), ...cottageFurniture(cottage)] }));
 
-export function walkable(x, z, padding = .34) {
+export function landingHeightAt(x, z, altitude = Infinity) {
+  let ground = floorAt(x, z);
+  const area = solids.find(({ cottage }) => (
+    Math.abs(x - cottage.x) < cottage.w / 2 && Math.abs(z - cottage.z) < cottage.d / 2
+  ));
+  if (!area) return ground;
+  const local = cottageSpace(area.cottage, x, z);
+  for (const box of area.boxes) {
+    if (!box.top) continue;
+    const top = cottageFloor(area.cottage) + box.top;
+    if (top <= altitude + .055 && Math.abs(local.x - box.x) <= box.w / 2 + .008 &&
+      Math.abs(local.z - box.z) <= box.d / 2 + .008) ground = Math.max(ground, top);
+  }
+  return ground;
+}
+
+export function walkable(x, z, padding = .34, altitude = -Infinity) {
   if (Math.abs(x) >= edge || Math.abs(z) >= edge || Math.hypot(x + 8, z - 12) <= .8 + padding) return false;
   for (const { cottage, boxes } of solids) {
     if (Math.abs(x - cottage.x) > cottage.w / 2 + 1 || Math.abs(z - cottage.z) > cottage.d / 2 + 1) continue;
     const local = cottageSpace(cottage, x, z);
-    if (boxes.some(box => Math.abs(local.x - box.x) < box.w / 2 + padding && Math.abs(local.z - box.z) < box.d / 2 + padding)) return false;
+    if (boxes.some(box => (!box.top || altitude < cottageFloor(cottage) + box.top - .035) &&
+      Math.abs(local.x - box.x) < box.w / 2 + padding && Math.abs(local.z - box.z) < box.d / 2 + padding)) return false;
   }
   return true;
 }

@@ -1,14 +1,16 @@
-import { places, ornaments, mice, dogs, home, cheese, garden, gardenRoute, gardenMouse, cottageAt, cottagePoint, floorAt, walkable } from './village.js?v=2';
-import { drawMap, mapTargets, pickTarget } from './map.js?v=2';
+import { places, ornaments, mice, dogs, home, cheese, garden, gardenRoute, gardenMouse, cottageAt, cottagePoint, floorAt, landingHeightAt, walkable } from './village.js?v=5';
+import { drawMap, mapTargets, pickTarget } from './map.js?v=5';
 
 const $ = id => document.getElementById(id);
 const panel = $('panel'), body = $('panel-body'), stage = $('stage'), scene = $('scene');
 const coarse = matchMedia('(pointer: coarse)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const keys = new Set();
+const thumbstick = { pointer: null, side: 0, front: 0 };
+const joystick = $('movement-stick');
 const chaseRange = 2.6;
 const storage = 'lila-and-tiger-christmas-v1';
-const actor = (x, z) => ({ x, z, y: floorAt(x, z), facing: 0, moving: false, steps: 0 });
+const actor = (x, z) => ({ x, z, y: floorAt(x, z), facing: 0, moving: false, steps: 0, grounded: true, jumpVelocity: 0 });
 const state = {
   player: actor(0, 21), kitten: actor(1.45, 22), yaw: .12, pitch: .12,
   invited: new Set(), collected: new Set(), scared: new Set(), mischief: new Set(), stopped: new Set(),
@@ -19,6 +21,7 @@ const state = {
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const trail = [];
 let world, playing = false, openPanel, selected, toastTimer, drag;
+let portrait, portraitFocus, portraitTime = 0;
 let lastFrame = 0, elapsed = 0, mapTime = 0, action, dogWarningUntil = 0;
 
 function resume() {
@@ -141,11 +144,13 @@ function populateJournal() {
 
 function populateHelp() {
   const rows = [
-    ['W A S D / ↑ ↓', 'Walk. Use the on-screen arrows on a touchscreen.'],
-    ['Mouse / ← →', 'Turn with the arrow keys or drag the view. Click the scene to use mouse-look, then press Esc to release it. On touchscreens, drag or hold the turn arrows.'],
+    ['W A S D / ↑ ↓', 'Walk. On a touchscreen, drag the thumbstick to move.'],
+    ['Mouse / ← →', 'Turn with the arrow keys or drag the view. Click the scene to use mouse-look, then press Esc to release it. On touchscreens, drag the scene outside the thumbstick.'],
     ['Shift / Run button', 'Sprint after Tiger or escape the dogs.'],
+    ['Space / Jump button', 'Jump onto furniture such as the cottage sofas and tables.'],
     ['E / tap action', 'Nudge Tiger away up close, tidy his messes, invite a friend, or pick up an ornament.'],
     ['M / J', 'Open the village map or your journal.'],
+    ['Tap a cat / F', 'Look at Lila or Tiger from the front. Press F or choose Cat faces to see them together.'],
     ['Esc', 'Close a panel.']
   ];
   const list = make('dl', '', 'help-grid');
@@ -155,9 +160,42 @@ function populateHelp() {
   body.replaceChildren(list, replay);
 }
 
+function openPortrait(choice) {
+  if (!playing || panel.open) return;
+  if (!portrait) {
+    portraitFocus = document.activeElement;
+    portraitTime = 0;
+  }
+  portrait = choice;
+  drag = null;
+  keys.clear();
+  resetThumbstick();
+  if (document.pointerLockElement) document.exitPointerLock();
+  stage.classList.add('portrait-mode');
+  $('portrait-controls').hidden = false;
+  $('portrait-button').setAttribute('aria-expanded', 'true');
+  for (const button of document.querySelectorAll('[data-portrait]')) {
+    const active = button.dataset.portrait === choice;
+    button.setAttribute('aria-pressed', String(active));
+    if (active) button.focus({ preventScroll: true });
+  }
+}
+
+function closePortrait(restoreFocus = true) {
+  if (!portrait) return;
+  portrait = null;
+  $('portrait-controls').hidden = true;
+  $('portrait-button').setAttribute('aria-expanded', 'false');
+  stage.classList.remove('portrait-mode');
+  if (restoreFocus) portraitFocus?.focus({ preventScroll: true });
+  portraitFocus = null;
+}
+
 function showPanel(name) {
+  closePortrait(false);
   if (panel.open && openPanel === name) { panel.close(); return; }
   keys.clear();
+  resetThumbstick();
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
   openPanel = name;
@@ -185,13 +223,13 @@ function showPanel(name) {
   if (!panel.open) panel.showModal();
 }
 
-function move(cat, dx, dz, padding) {
+function move(cat, dx, dz, padding, altitude) {
   const x = cat.x, z = cat.z;
-  if (walkable(x + dx, z, padding)) cat.x += dx;
-  if (walkable(cat.x, z + dz, padding)) cat.z += dz;
+  if (walkable(x + dx, z, padding, altitude)) cat.x += dx;
+  if (walkable(cat.x, z + dz, padding, altitude)) cat.z += dz;
   const covered = distance(cat, { x, z });
   cat.moving = covered > .001;
-  cat.y = floorAt(cat.x, cat.z);
+  if (altitude === undefined) cat.y = floorAt(cat.x, cat.z);
   if (cat.moving) {
     const heading = Math.atan2(x - cat.x, z - cat.z);
     const delta = Math.atan2(Math.sin(heading - cat.facing), Math.cos(heading - cat.facing));
@@ -211,14 +249,34 @@ function advanceLila(dt) {
   const { player } = state;
   const turning = Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'));
   state.yaw += turning * dt * 3.05;
-  const front = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
-  const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  const front = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown')) + thumbstick.front;
+  const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + thumbstick.side;
   player.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const scale = dt * (player.running ? 8.3 : 4.25) / (Math.hypot(front, side) || 1);
+  const scale = dt * (player.running ? 8.3 : 4.25) / Math.max(1, Math.hypot(front, side));
+  const previousY = player.y;
+  const nextY = player.grounded ? previousY : previousY + player.jumpVelocity * dt - 7.2 * dt * dt;
   move(player, (side * Math.cos(state.yaw) - front * Math.sin(state.yaw)) * scale,
-    (-side * Math.sin(state.yaw) - front * Math.cos(state.yaw)) * scale, .34);
+    (-side * Math.sin(state.yaw) - front * Math.cos(state.yaw)) * scale, .34, Math.max(previousY, nextY));
+  const ground = landingHeightAt(player.x, player.z, Math.max(previousY, nextY));
+  if (player.grounded) {
+    if (previousY - ground > .09) player.grounded = false;
+    else player.y = ground;
+  } else if (player.jumpVelocity <= 0 && nextY <= ground) {
+    player.y = ground;
+    player.grounded = true;
+    player.jumpVelocity = 0;
+  } else {
+    player.y = nextY;
+    player.jumpVelocity -= 14.4 * dt;
+  }
   if (!player.moving && (turning || drag || document.pointerLockElement)) player.facing += Math.atan2(Math.sin(state.yaw - player.facing), Math.cos(state.yaw - player.facing)) * Math.min(1, dt * 15);
   if (!trail.length || distance(trail.at(-1), player) > .38) trail.push({ x: player.x, z: player.z });
+}
+
+function jump() {
+  if (!playing || panel.open || portrait || !state.player.grounded) return;
+  state.player.grounded = false;
+  state.player.jumpVelocity = 6.65;
 }
 
 function startChase(point) {
@@ -441,6 +499,11 @@ function step(now) {
   const dt = lastFrame ? Math.min(.077, (now - lastFrame) / 1000) : .016;
   lastFrame = now;
   if (panel.open) return;
+  if (portrait) {
+    portraitTime += dt;
+    world.portrait(portrait, portraitTime, reduced.matches);
+    return;
+  }
   elapsed += dt;
   advanceLila(dt);
   advanceTiger(dt);
@@ -462,11 +525,11 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=4');
+    const { createWorld } = await import('./world.js?v=5');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
-    for (const id of ['location', 'compass', 'mini-button']) $(id).hidden = false;
+    for (const id of ['location', 'compass', 'mini-button', 'portrait-button']) $(id).hidden = false;
     $('touch-controls').hidden = !coarse.matches;
     playing = true;
     scene.tabIndex = -1;
@@ -484,6 +547,12 @@ async function begin() {
 
 $('start-button').addEventListener('click', begin);
 $('action-button').addEventListener('click', interact);
+$('touch-jump').addEventListener('click', jump);
+$('portrait-button').addEventListener('click', () => portrait ? closePortrait() : openPortrait('both'));
+$('portrait-close').addEventListener('click', () => closePortrait());
+for (const button of document.querySelectorAll('[data-portrait]')) {
+  button.addEventListener('click', () => openPortrait(button.dataset.portrait));
+}
 $('close-panel').addEventListener('click', () => panel.close());
 for (const id of ['map', 'journal', 'help']) $(id + '-button').addEventListener('click', () => showPanel(id));
 $('mini-button').addEventListener('click', () => showPanel('map'));
@@ -495,17 +564,31 @@ window.addEventListener('keydown', event => {
   if (!event.repeat && event.code === 'KeyM') showPanel('map');
   if (!event.repeat && event.code === 'KeyJ') showPanel('journal');
   if (!playing || panel.open) return;
+  if (!event.repeat && event.code === 'KeyF') {
+    event.preventDefault();
+    if (portrait) closePortrait();
+    else openPortrait('both');
+    return;
+  }
+  if (portrait) {
+    if (event.code === 'Escape') closePortrait();
+    return;
+  }
   if (!event.repeat && event.code === 'KeyE') interact();
+  if (event.code === 'Space' && !event.target.closest?.('button')) {
+    event.preventDefault();
+    if (!event.repeat) jump();
+  }
   if (movement.has(event.code)) {
     event.preventDefault();
     keys.add(event.code);
   }
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
-window.addEventListener('blur', () => { keys.clear(); drag = null; });
-document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
+window.addEventListener('blur', () => { keys.clear(); resetThumbstick(); drag = null; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { keys.clear(); resetThumbstick(); } });
 scene.addEventListener('pointerdown', event => {
-  if (!playing || panel.open || document.pointerLockElement || event.button !== 0) return;
+  if (!playing || panel.open || portrait || document.pointerLockElement || event.button !== 0) return;
   drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
   scene.setPointerCapture(event.pointerId);
 });
@@ -518,22 +601,30 @@ scene.addEventListener('pointermove', event => {
   drag.y = event.clientY;
   drag.travel += Math.abs(dx) + Math.abs(dy);
 });
+function tapCat(x, y) {
+  const cat = world.pickCat(x, y);
+  if (!cat) return false;
+  if (cat === 'tiger' && state.chase && distance(state.player, state.kitten) <= chaseRange) interact();
+  else openPortrait(cat);
+  return true;
+}
+
 scene.addEventListener('pointerup', event => {
-  if (drag?.id !== event.pointerId) return;
-  if (drag.travel < 7 && state.chase && distance(state.player, state.kitten) <= chaseRange) {
-    const kitten = world.project(state.kitten, .52);
-    const rect = stage.getBoundingClientRect();
-    if (kitten && Math.hypot(event.clientX - rect.left - rect.width * kitten.x / 100,
-      event.clientY - rect.top - rect.height * kitten.y / 100) < 64) {
-      interact();
-      drag = null;
-      return;
-    }
+  if (!playing || panel.open || portrait || event.button !== 0) return;
+  if (document.pointerLockElement === scene) {
+    tapCat(.5, .5);
+    return;
   }
-  if (drag.travel < 7 && event.pointerType === 'mouse' && !document.pointerLockElement) {
+  if (drag?.id !== event.pointerId) return;
+  const tapped = drag.travel < 7;
+  drag = null;
+  if (!tapped) return;
+  const rect = scene.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
+  if (tapCat(x, y)) return;
+  if (event.pointerType === 'mouse') {
     try { scene.requestPointerLock?.()?.catch(() => {}); } catch { /* Dragging also works without pointer lock. */ }
   }
-  drag = null;
 });
 document.addEventListener('mousemove', event => {
   if (document.pointerLockElement !== scene || panel.open) return;
@@ -541,6 +632,46 @@ document.addEventListener('mousemove', event => {
   state.pitch = Math.max(-.24, Math.min(.40, state.pitch + event.movementY * .003));
 });
 scene.addEventListener('pointercancel', () => { drag = null; });
+function resetThumbstick() {
+  const id = thumbstick.pointer;
+  thumbstick.pointer = null;
+  thumbstick.side = 0;
+  thumbstick.front = 0;
+  joystick.style.setProperty('--stick-x', '0px');
+  joystick.style.setProperty('--stick-y', '0px');
+  if (id !== null && joystick.hasPointerCapture(id)) joystick.releasePointerCapture(id);
+}
+
+function steerThumbstick(event) {
+  if (thumbstick.pointer !== event.pointerId) return;
+  const box = joystick.getBoundingClientRect();
+  const radius = box.width * .34;
+  const x = event.clientX - box.left - box.width / 2;
+  const y = event.clientY - box.top - box.height / 2;
+  const length = Math.hypot(x, y);
+  const distance = Math.min(1, length / radius);
+  const throttle = Math.max(0, (distance - .15) / .85);
+  const ux = length > 0 ? x / length : 0;
+  const uy = length > 0 ? y / length : 0;
+  thumbstick.side = ux * throttle;
+  thumbstick.front = -uy * throttle;
+  joystick.style.setProperty('--stick-x', ux * distance * radius + 'px');
+  joystick.style.setProperty('--stick-y', uy * distance * radius + 'px');
+}
+
+joystick.addEventListener('pointerdown', event => {
+  if (!playing || portrait || panel.open || thumbstick.pointer !== null || event.button !== 0) return;
+  event.preventDefault();
+  thumbstick.pointer = event.pointerId;
+  joystick.setPointerCapture(event.pointerId);
+  steerThumbstick(event);
+});
+joystick.addEventListener('pointermove', steerThumbstick);
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  joystick.addEventListener(type, event => {
+    if (thumbstick.pointer === event.pointerId) resetThumbstick();
+  });
+}
 for (const button of document.querySelectorAll('[data-move]')) {
   button.addEventListener('pointerdown', event => {
     event.preventDefault();

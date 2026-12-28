@@ -1,4 +1,4 @@
-import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese } from './village.js?v=2';
+import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese } from './village.js?v=5';
 
 const backgrounds = new Map();
 function frame(canvas) {

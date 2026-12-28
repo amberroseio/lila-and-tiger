@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { applyCatPortrait } from './cat-portraits.js';
+import { applyCatPortrait } from './cat-portraits.js?v=5';
 import { catSurface, headPivot, joints } from './cat-mesh.js?v=2';
 import { noise } from './noise.js';
 
@@ -126,7 +126,8 @@ function catEye(head, side, color, kitten) {
 
 function makeSantaHat(head, color) {
   const hat = new THREE.Group();
-  hat.position.set(.015, .260, .056);
+  hat.position.set(.015, .242, .056);
+  hat.scale.setScalar(.88);
   hat.rotation.z = -.23;
   head.add(hat);
   const cap = new THREE.LatheGeometry([
@@ -246,7 +247,7 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
   for (const side of [-1, 1]) {
     const ear = new THREE.Group();
     ear.position.set(side * .143, .143, .005);
-    ear.scale.set(.93, kitten ? .94 : .77, .68);
+    ear.scale.set(.89, kitten ? .76 : .65, .65);
     ear.rotation.z = -side * .28;
     ear.rotation.x = -.27;
     ear.rotation.y = side * .15;
@@ -275,11 +276,13 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
       root.rotation.y = actor.facing;
       const beat = (actor.steps || 0) * 7.4;
       const running = actor.running;
+      const jumping = actor.grounded === false;
+      shadow.visible = !jumping;
       for (const { hip, knee, paw, hind, x } of legs) {
         const offset = hind ? (x > 0 ? .37 : .86) : (x < 0 ? .14 : .62);
         const swing = Math.sin(beat + offset * Math.PI * 2);
-        hip.rotation.x = moving ? swing * (running ? .72 : .48) : 0;
-        knee.rotation.x = (hind ? -.16 : .035) + (moving ? Math.max(0, swing) * .57 : 0);
+        hip.rotation.x = jumping ? (hind ? -.39 : .32) : moving ? swing * (running ? .72 : .48) : 0;
+        knee.rotation.x = jumping ? .46 : (hind ? -.16 : .035) + (moving ? Math.max(0, swing) * .57 : 0);
         paw.rotation.x = moving ? -hip.rotation.x * .57 - knee.rotation.x * .62 : 0;
       }
       body.position.y = moving && !reduced ? Math.abs(Math.sin(beat)) * (running ? .070 : .039) : Math.sin(time * 2.1) * .007;
@@ -287,7 +290,7 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
       tailBase.rotation.z = Math.sin(time * (moving ? 3.9 : 1.4) - .50) * (reduced ? .09 : .23);
       tailBase.rotation.x = moving ? .23 : .02 + Math.sin(time * 1.6) * .10;
       head.rotation.x = actor.sniff ? .35 : Math.sin(time * 1.68) * .032;
-      head.rotation.y = moving ? Math.sin(beat * .48) * .027 : Math.sin(time * 1.04) * .18;
+      head.rotation.y = actor.portrait ? Math.sin(time * .8) * .032 : moving ? Math.sin(beat * .48) * .027 : Math.sin(time * 1.04) * .18;
     }
   };
 }
