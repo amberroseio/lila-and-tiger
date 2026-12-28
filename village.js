@@ -271,3 +271,67 @@ export const snowbanks = [
   { id: 'garden-snow', name: 'Snowbank by the garden', x: 5.8, z: -9.7 },
   { id: 'east-snow', name: 'Snowbank by the lanterns', x: 11.7, z: 21.4 }
 ];
+
+function houseSpot(houseId, x, z, level, label) {
+  const cottage = cottages.find(c => c.id === houseId);
+  return { ...cottagePoint(cottage, x, z), y: cottageFloor(cottage) + level, cottage, upstairs: level >= wallHeight, label };
+}
+
+function outdoorSpot(x, z, label) {
+  return { x, z, y: floorAt(x, z), label };
+}
+
+export const errands = [
+  {
+    id: 'hearth', title: 'Warm paws', action: 'Warm Lila’s paws',
+    pickup: houseSpot('marley', .05, -2.60, 0, 'Marley’s fireplace'),
+    done: 'Lila settles by the fire until her paws are warm.'
+  },
+  {
+    id: 'card', title: 'Lil’s Christmas card', item: 'card', action: 'Pick up Lil’s card',
+    pickup: houseSpot('lil', -4.98, -.40, .875, 'On Lil’s sofa'),
+    delivery: houseSpot('marley', -.70, 1.40, 0, 'Marley’s sitting room'),
+    deliveryAction: 'Leave the card for Marley', done: 'Marley’s Christmas card is waiting in the sitting room.'
+  },
+  {
+    id: 'spool', title: 'A spool for Mango', item: 'spool', action: 'Pick up Mango’s spool',
+    pickup: houseSpot('mango', .20, 2.07, wallHeight, 'Upstairs at Mango’s'),
+    delivery: houseSpot('mango', -.94, -.24, 0, 'Downstairs at Mango’s'),
+    deliveryAction: 'Return Mango’s spool', done: 'Mango has the thread back for wrapping presents.'
+  },
+  {
+    id: 'stocking', title: 'Scrappy’s stocking', item: 'stocking', action: 'Pick up the stocking',
+    pickup: houseSpot('scrappy', -1.94, -1.07, wallHeight, 'Upstairs at Scrappy’s'),
+    delivery: houseSpot('scrappy', -1.93, -2.83, 0, 'By Scrappy’s fireplace'),
+    deliveryAction: 'Put the stocking by the fire', done: 'Scrappy’s stocking is ready to hang by the fire.'
+  },
+  {
+    id: 'lantern', title: 'A light for the garden', item: 'lantern', action: 'Pick up the spare lantern',
+    pickup: houseSpot('west', .58, .46, wallHeight, 'Upstairs at Hill Cottage'),
+    delivery: outdoorSpot(-2.65, -15.46, 'At the garden gate'),
+    deliveryAction: 'Set down the lantern', done: 'A spare lantern lights the entrance to Snowdrop’s Garden.'
+  },
+  {
+    id: 'bell', title: 'Ring the Christmas bell', item: 'bell', action: 'Pick up the little bell',
+    pickup: houseSpot('north', -1.85, 1.69, wallHeight, 'Upstairs at Ridge Cottage'),
+    delivery: outdoorSpot(-6.42, 11.74, 'Beside the village Christmas tree'),
+    deliveryAction: 'Hang the bell by the tree', done: 'The Christmas tree has its little bell again.'
+  },
+  {
+    id: 'pinecones', title: 'Pinecones for the window', item: 'pinecones', action: 'Gather the pinecones',
+    pickup: outdoorSpot(9.27, -28.16, 'At the far end of Snowdrop’s Garden'),
+    delivery: houseSpot('east', .60, 3.19, wallHeight, 'The upstairs window seat at Garden Cottage'),
+    deliveryAction: 'Leave the pinecones by the window', done: 'A little pile of pinecones decorates the window seat.'
+  },
+  {
+    id: 'lookout', title: 'The first Christmas star', action: 'Look for the first star',
+    pickup: outdoorSpot(4.27, -37.13, 'Snowdrop’s lookout beyond the garden'),
+    done: 'Lila spots a star above the snowy hills.'
+  }
+];
+
+export function errandTarget(errand, phase) {
+  if (!errand || phase === 2) return null;
+  const spot = phase === 1 && errand.delivery ? errand.delivery : errand.pickup;
+  return { ...spot, id: 'errand-' + errand.id, name: spot.label, errand: errand.id };
+}

@@ -1,4 +1,4 @@
-import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks } from './village.js?v=6';
+import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget } from './village.js?v=7';
 
 const backgrounds = new Map();
 function frame(canvas) {
@@ -72,11 +72,12 @@ function backdrop(canvas) {
 }
 
 export function mapTargets(state) {
+  const marked = errandTarget(errands.find(errand => errand.id === state.trackedErrand), state.errands[state.trackedErrand]);
   return [home, garden, ...places, ...ornaments.filter(o => state.gardenEntered && !state.collected.has(o.id)),
     ...mice.filter(m => !state.scared.has(m.id)),
     ...(state.gardenEntered && !state.gardenMouseChased && !state.finished ? [gardenMouse] : []),
     ...(state.called && !state.cheeseSaved ? [cheese] : []),
-    ...houseTasks.filter(task => !state.houseDone.has(task.id)), ...(state.snowHide ? [state.snowHide.bank] : [])];
+    ...houseTasks.filter(task => !state.houseDone.has(task.id)), ...(state.snowHide ? [state.snowHide.bank] : []), ...(marked ? [marked] : [])];
 }
 
 function label(ctx, text, x, y) {

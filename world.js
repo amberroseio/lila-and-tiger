@@ -1,9 +1,9 @@
 import * as THREE from './vendor/three.module.min.js';
 import { makeCat, shape } from './cats.js?v=5';
 import { loadCatPortraits } from './cat-portraits.js?v=5';
-import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, walkable } from './village.js?v=6';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, walkable } from './village.js?v=7';
 import { noise } from './noise.js';
-import { makeCottage, animateHearths } from './cottages.js?v=6';
+import { makeCottage, animateHearths } from './cottages.js?v=7';
 import { plantEvergreens } from './evergreens.js?v=5';
 
 const box = new THREE.BoxGeometry();
@@ -163,6 +163,7 @@ export async function createWorld(host, season = christmas) {
     return [p.id, group];
   }));
   const upstairsProps = new Map(houseTasks.map(task => [task.id, makeMischiefProp(scene, task)]));
+  const errandProps = new Map(errands.filter(task => task.item).map(task => [task.id, makeErrandProp(scene, task)]));
   const banks = new Map(snowbanks.map(bank => [bank.id, makeSnowbank(scene, bank)]));
   const pawTrail = makePawTrail(scene);
   let displayedHide = null;
@@ -268,6 +269,10 @@ export async function createWorld(host, season = christmas) {
         guest.pose({ ...actor, y: floorAt(actor.x, actor.z) }, time + i, false, reduced);
       });
       for (const [id, group] of props) group.rotation.z = mischief.has(id) && !invited.has(id) ? 1.17 : 0;
+      for (const [id, prop] of errandProps) {
+        prop.start.visible = !state.errands[id];
+        prop.end.visible = state.errands[id] === 2;
+      }
       for (const [id, pile] of upstairsProps) {
         const messy = mischief.has(id) && !state.houseDone.has(id);
         pile.neat.visible = !messy;
@@ -604,4 +609,40 @@ function makePawTrail(scene) {
       stamp.rotation.y = Math.atan2(dx,dz);
     });
   } };
+}
+
+function makeErrandProp(scene, task) {
+  const groups = [task.pickup, task.delivery].map(spot => {
+    const pile = at(scene, spot.x, spot.z);
+    pile.position.y = spot.y + .028;
+    if (task.item === 'card') {
+      const card = shape(pile, box, '#f7e5c3', 0, .014, 0, .41, .035, .31);
+      card.rotation.y = -.24;
+      const ribbon = shape(pile, box, '#a94950', 0, .037, 0, .08, .019, .32);
+      ribbon.rotation.y = -.24;
+    } else if (task.item === 'spool') {
+      shape(pile, trunk, '#b65c4f', 0, .12, 0, .16, .24, .16).rotation.z = .42;
+      shape(pile, sphere, '#d4aa76', 0, .234, 0, .176, .037, .176);
+      shape(pile, sphere, '#d4aa76', 0, .027, 0, .176, .038, .176);
+    } else if (task.item === 'stocking') {
+      shape(pile, sphere, '#af454d', 0, .055, 0, .18, .072, .29).rotation.y = .36;
+      shape(pile, sphere, '#ebd8c1', -.062, .068, -.178, .141, .068, .075).rotation.y = .36;
+      shape(pile, sphere, '#af454d', .11, .059, .16, .143, .068, .15);
+    } else if (task.item === 'lantern') {
+      lantern(pile, 0, .24, 0, 1.16);
+    } else if (task.item === 'bell') {
+      shape(pile, trunk, '#cca05c', 0, .145, 0, .187, .275, .187);
+      shape(pile, sphere, '#e9c480', 0, .294, 0, .064, .057, .063);
+    } else {
+      for (let i = 0; i < 6; i++) {
+        const cone = shape(pile, sphere, i % 2 ? '#705137' : '#7f644d',
+          Math.cos(i * 2.4) * .19, .09, Math.sin(i * 2.4) * .22, .068, .074, .13);
+        cone.rotation.y = i * 2.4;
+      }
+    }
+    pile.traverse(child => { child.castShadow = false; });
+    return pile;
+  });
+  groups[1].visible = false;
+  return { start: groups[0], end: groups[1] };
 }
