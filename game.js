@@ -168,7 +168,7 @@ function populateJournal() {
     const mark = errandTarget(errand, phase);
     const card = make('article', '', 'journal-card');
     card.append(make('h3', errand.title + (mark ? '' : ' ✓')),
-      make('p', mark ? (phase === 1 ? 'Take it to ' : 'Start ') + mark.label : errand.done));
+      make('p', mark ? (phase === 1 ? 'Take it to ' : 'Go to ') + mark.label : errand.done));
     if (mark && !phase && errand.delivery) card.append(make('p', 'Deliver to ' + errand.delivery.label + '.'));
     if (mark) {
       const locate = make('button', 'Mark on map', 'landmark');
@@ -650,12 +650,20 @@ function updateHud() {
   const target = currentTarget();
   const house = target?.id === home.id ? cottageAt(home.x, home.z) : target?.cottage;
   let destination = target;
-  if (house && house !== inside) {
+  const wantsUpstairs = house === inside && Boolean(target?.decoration || target?.upstairs);
+  const onStairs = onStairway(inside, player.x, player.z);
+  const aboveGround = upstairs(inside, player.y);
+  if (target && inside && !wantsUpstairs && (aboveGround || onStairs)) {
+    const stair = cottageStairs(inside);
+    const z = onStairs ? stair.bottom + .24 : stair.top - .37;
+    const point = cottagePoint(inside, stair.x, z);
+    destination = { ...target, ...point, y: landingHeightAt(point.x, point.z, player.y), name: 'Downstairs · ' + target.name };
+  } else if (house && house !== inside) {
     destination = { ...target, ...cottagePoint(house, 0, house.d / 2 + .65), y: undefined };
-  } else if (house && (target.decoration || target.upstairs) && !upstairs(house, player.y)) {
-    const stair = cottageStairs(house);
-    const z = onStairway(house, player.x, player.z) ? stair.top - .20 : stair.bottom - .20;
-    const point = cottagePoint(house, stair.x, z);
+  } else if (inside && wantsUpstairs && !aboveGround) {
+    const stair = cottageStairs(inside);
+    const z = onStairs ? stair.top - .20 : stair.bottom - .20;
+    const point = cottagePoint(inside, stair.x, z);
     destination = { ...target, ...point, y: landingHeightAt(point.x, point.z, z < stair.top ? target.y : player.y, stairStepAllowance), name: 'Upstairs · ' + target.name };
   }
   const point = destination && world.project(destination);
