@@ -1,7 +1,9 @@
-import * as THREE from 'three';
-import { makeCat, shape } from './cats.js';
-import { christmas, cottages, floorAt, pathDistance, places, hedgeCells, cellSize, ornaments, mice, dogs, cheese, home, walkable } from './village.js';
+import * as THREE from './vendor/three.module.min.js';
+import { makeCat, shape } from './cats.js?v=2';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, gardenMouse, walkable } from './village.js?v=2';
 import { noise } from './noise.js';
+import { makeCottage } from './cottages.js?v=2';
+import { plantEvergreens } from './evergreens.js?v=2';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -25,7 +27,7 @@ function glow(parent, x, y, z, scale) {
 }
 
 function makeGround(scene, season) {
-  const geometry = new THREE.PlaneGeometry(200, 200, 160, 160).rotateX(-Math.PI / 2);
+  const geometry = new THREE.PlaneGeometry(200, 200, 190, 190).rotateX(-Math.PI / 2);
   const positions = geometry.attributes.position;
   const base = new THREE.Color(season.snow);
   const path = new THREE.Color(season.path);
@@ -34,59 +36,20 @@ function makeGround(scene, season) {
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i), z = positions.getZ(i);
     const distant = Math.max(0, Math.hypot(x, z) - 52);
-    positions.setY(i, floorAt(x, z) + distant * noise(x * .035, z * .035) * .52);
-    const strength = Math.max(0, 1 - pathDistance(x, z) / 2.6);
-    shade.copy(base).lerp(path, strength * .9).multiplyScalar(.91 + .13 * noise(x * .31, z * .31));
+    positions.setY(i, floorAt(x, z) + distant * noise(x * .035, z * .035) * .42);
+    const distance = pathDistance(x, z);
+    const strength = 1 - THREE.MathUtils.smoothstep(distance + (noise(x * .85, z * .85) - .5) * .55, .52, 2.6);
+    shade.copy(base).lerp(path, strength * .90).multiplyScalar(.91 + .14 * noise(x * .51, z * .51));
     colors.push(shade.r, shade.g, shade.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
-  const ground = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .97 }));
+  const texture = makeSnowTexture();
+  const ground = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: .94, bumpMap: texture, bumpScale: .29
+  }));
   ground.receiveShadow = true;
   scene.add(ground);
-}
-
-function tree(scene, x, z, h, season, decorated = false) {
-  const tree = at(scene, x, z);
-  shape(tree, trunk, '#514045', 0, h * .25, 0, h * .061, h * .5, h * .061);
-  for (let i = 0; i < 4; i++) {
-    const w = h * (.28 - i * .047), y = h * (.38 + i * .18);
-    shape(tree, fir, season.needles, 0, y, 0, w, h * .46, w);
-    shape(tree, fir, '#cddfec', 0, y + h * .048, 0, w * .84, h * .387, w * .84);
-  }
-  if (decorated) {
-    glow(tree, 0, h * 1.18, 0, .24);
-    for (let i = 0; i < 47; i++) {
-      const t = i / 46, angle = i * 1.02, r = h * (.264 - t * .225);
-      glow(tree, Math.cos(angle) * r, h * (.25 + t * .77), Math.sin(angle) * r, .09);
-    }
-  }
-}
-
-function cabin(scene, c) {
-  const house = at(scene, c.x, c.z);
-  house.rotation.y = c.turn;
-  shape(house, box, '#4b4b58', 0, .17, 0, c.w + .15, .46, c.d + .15);
-  shape(house, box, c.wall, 0, 1.66, 0, c.w, 3, c.d);
-  for (let band = 0; band < 10; band++) {
-    shape(house, box, '#272a37', 0, .39 + band * .275, c.d / 2 + .012, c.w, .025, .028);
-  }
-  const roof = new THREE.CylinderGeometry(1, 1, c.d + .52, 3, 1).rotateX(Math.PI / 2);
-  shape(house, roof, c.roof, 0, 3.82, 0, c.w * .61, 1.42, 1);
-  shape(house, roof, '#dde7f3', 0, 3.96, 0, c.w * .64, 1.42, 1.018);
-  shape(house, box, '#6e5957', c.w * .25, 4.35, -.83, .73, 1.6, .69);
-  shape(house, box, '#e4eff9', c.w * .25, 5.16, -.83, .81, .14, .77);
-  shape(house, box, '#344452', 0, 1.25, c.d / 2 + .052, 1.19, 2.03, .11);
-  shape(house, box, '#abb7c6', 0, .22, c.d / 2 + .33, 1.47, .24, .71);
-  for (const side of [-1, 1]) {
-    const window = new THREE.Mesh(box, amber);
-    window.position.set(side * c.w * .29, 1.78, c.d / 2 + .065);
-    window.scale.set(1.19, .94, .09);
-    house.add(window);
-    for (const x of [-.57, 0, .57]) shape(house, box, '#55414a', side * c.w * .29 + x, 1.78, c.d / 2 + .13, .075, 1.04, .07);
-    shape(house, box, '#55414a', side * c.w * .29, 1.78, c.d / 2 + .13, 1.2, .065, .07);
-  }
-  for (let i = 0; i < 9; i++) glow(house, (i - 4) * c.w / 9, 2.98 - .15 * Math.sin(i * .7), c.d / 2 + .15, .047);
 }
 
 function lantern(parent, x, y, z, s = 1) {
@@ -102,6 +65,7 @@ function winterParticles(scene, enabled) {
     data[i] = (noise(i, .8) - .5) * 100;
     data[i + 1] = noise(i, 7) * 16;
     data[i + 2] = (noise(i, 1.8) - .5) * 100;
+    if (cottageAt(data[i], data[i + 2])) data[i] += data[i] < 0 ? -13 : 13;
   }
   const geometry = new THREE.BufferGeometry();
   const position = new THREE.BufferAttribute(data, 3);
@@ -112,7 +76,7 @@ function winterParticles(scene, enabled) {
     for (let i = 0; i < data.length; i += 3) {
       data[i] += Math.sin(time + i) * dt * .16;
       data[i + 1] -= dt * (.65 + (i % 7) * .09);
-      if (data[i + 1] < floorAt(data[i], data[i + 2])) data[i + 1] = 16;
+      if (data[i + 1] < .4) data[i + 1] = 16;
     }
     position.needsUpdate = true;
   };
@@ -121,41 +85,37 @@ function winterParticles(scene, enabled) {
 export function createWorld(host, season = christmas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(season.sky);
-  scene.fog = new THREE.FogExp2(season.fog, .012);
+  scene.fog = new THREE.FogExp2(season.fog, .014);
+  twilight(scene, season);
   const camera = new THREE.PerspectiveCamera(56, 1, .045, 145);
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6));
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.05 : 1.48));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.16;
+  renderer.toneMappingExposure = 1.14;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   host.replaceChildren(renderer.domElement);
 
-  scene.add(new THREE.HemisphereLight(season.ambient, '#66768b', 2));
-  const moon = new THREE.DirectionalLight(season.sun, 1.9);
+  scene.add(new THREE.HemisphereLight(season.ambient, '#5d637b', 1.54));
+  const moon = new THREE.DirectionalLight(season.sun, 1.02);
   moon.position.set(-24, 39, 23);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(1536, 1536);
+  moon.shadow.mapSize.setScalar(mobile ? 1024 : 2048);
   Object.assign(moon.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, far: 125 });
-  moon.shadow.normalBias = .07;
+  moon.shadow.normalBias = .046;
+  moon.shadow.bias = -.00019;
   scene.add(moon);
   makeGround(scene, season);
-  cottages.forEach(c => cabin(scene, c));
-  hedgeCells.forEach(({ x, z }, i) => {
-    const hedge = at(scene, x, z);
-    shape(hedge, box, '#284e53', 0, 1, 0, cellSize + .035, 2.17, cellSize + .035);
-    shape(hedge, box, '#d2e3ed', 0, 2.13, 0, cellSize + .045, .18, cellSize + .045);
-    if (i % 4 === 0) glow(hedge, .28, 2.22, .16, .09);
-  });
-  for (let i = 0; i < 180; i++) {
-    const x = (noise(i, 5.1) - .5) * 170, z = (noise(i, 98.2) - .5) * 170;
-    if (Math.abs(x) < 34 && Math.abs(z) < 39) continue;
-    tree(scene, x, z, 3.3 + noise(i, 2) * 7, season);
-  }
-  tree(scene, -8, 12, 6.35, season, true);
-  for (const [x, z] of [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-1.7, -11], [1.7, -11], [13, 1], [20, -4], [23, -4], [5, 13], [16, 12], [0, -36]]) {
+  const buildings = cottages.map(c => makeCottage(scene, c));
+  const roomLight = new THREE.PointLight('#ffd1a2', 38, 11.5, 2);
+  roomLight.position.set(0, -20, 0);
+  scene.add(roomLight);
+  plantEvergreens(scene, mobile);
+  gardenDetails(scene);
+  for (const [x, z] of [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [5, 13], [16, 12]]) {
     const post = at(scene, x, z);
     shape(post, box, '#5b4850', 0, .7, 0, .12, 1.4, .12);
     lantern(post, 0, 1.45, 0, 1.18);
@@ -165,10 +125,12 @@ export function createWorld(host, season = christmas) {
   const tiger = makeCat(scene, { coat: '#756253', bib: '#c6b49d', stripe: '#362e2e', eyes: '#879a84', size: .66 });
   const girl = marley(scene);
   const mouseModels = mice.map(() => smallAnimal(scene));
+  const runnerModel = smallAnimal(scene);
+  runnerModel.scale.setScalar(.70);
   const dogModels = dogs.map(() => smallAnimal(scene, true));
   const guests = places.map((point, i) => ({
-    point, guest: makeCat(scene, { ...point, size: .91 }),
-    seat: { x: home.x - 2.3 + i * 1.5, z: home.z + 1.8, facing: Math.PI }
+    point, guest: makeCat(scene, { ...point, size: point.cottage ? .73 : .88 }),
+    seat: { x: home.x - 2.4 + i * 1.6, z: home.z + 3.2, facing: .10 * i - .15 }
   }));
   const props = new Map(places.filter(p => p.task).map(p => {
     const group = at(scene, p.x - .95, p.z + .38);
@@ -212,6 +174,11 @@ export function createWorld(host, season = christmas) {
   const snow = winterParticles(scene, season.snowfall);
   const projection = new THREE.Vector3();
   let cameraReady = false;
+  let activeCottage;
+  let indoorLightIntensity = 0;
+  let scaleCheck = 0;
+  let samplingTime = 0;
+  let renderFrames = 0;
 
   function resize() {
     const { width, height } = host.getBoundingClientRect();
@@ -226,13 +193,34 @@ export function createWorld(host, season = christmas) {
 
   return {
     render(state, time, dt, reduced) {
+      if (mobile && renderFrames < 240) {
+        samplingTime += dt;
+        renderFrames++;
+        if (++scaleCheck === 60) {
+          if (samplingTime / scaleCheck > .037 && renderer.getPixelRatio() > .73) {
+            renderer.setPixelRatio(Math.max(.72, renderer.getPixelRatio() * .86));
+          }
+          scaleCheck = 0;
+          samplingTime = 0;
+        }
+      }
       const { player, kitten, yaw, pitch, invited, mischief, collected, finished, cheeseSaved } = state;
+      const inside = cottageAt(player.x, player.z);
+      if (inside !== activeCottage) {
+        for (const { cap, cottage } of buildings) cap.visible = cottage !== inside;
+        activeCottage = inside;
+      }
+      indoorLightIntensity = THREE.MathUtils.lerp(indoorLightIntensity, inside ? 37 : 0, Math.min(1, dt * 8));
+      roomLight.intensity = indoorLightIntensity;
+      if (inside) roomLight.position.set(inside.x, floorAt(inside.x, inside.z) + 2.85, inside.z);
       lila.pose(player, time, player.moving, reduced);
       girl.wave.rotation.z = state.called && !finished && !reduced ? -.83 + Math.sin(time * 7) * .35 : -.15;
       mice.forEach((mouse, i) => {
         mouseModels[i].visible = !state.scared.has(mouse.id);
         poseAnimal(mouseModels[i], state.mouseActors[i], time, reduced);
       });
+      runnerModel.visible = state.gardenEntered && !state.gardenMouseChased && !state.finished;
+      if (runnerModel.visible) poseAnimal(runnerModel, state.gardenMouseActor, time, reduced);
       dogModels.forEach((dog, i) => poseAnimal(dog, state.dogActors[i], time, reduced));
       tiger.pose(kitten, time + .6, kitten.moving, reduced);
       guests.forEach(({ point, guest, seat }, i) => {
@@ -246,12 +234,13 @@ export function createWorld(host, season = christmas) {
 
       const dx = Math.sin(yaw), dz = Math.cos(yaw);
       let distance = .36;
-      while (distance < 4.6 && walkable(player.x + dx * (distance + .24), player.z + dz * (distance + .24), .13)) distance += .24;
+      const boom = inside ? 3.3 : 4.15;
+      while (distance < boom && walkable(player.x + dx * (distance + .24), player.z + dz * (distance + .24), .13)) distance += .24;
       const x = player.x + dx * distance, z = player.z + dz * distance;
-      const altitude = Math.max(floorAt(x, z) + 1.95, player.y + 2.04 + pitch * distance);
-      const blend = cameraReady ? Math.min(1, dt * 12) : 1;
+      const altitude = Math.max(floorAt(x, z) + 1.54, player.y + (inside ? 1.69 : 1.86) + pitch * distance);
+      const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
       camera.position.lerp(projection.set(x, altitude, z), blend);
-      camera.lookAt(player.x - dx * 2.0, player.y + .84, player.z - dz * 2.0);
+      camera.lookAt(player.x - dx * 1.6, player.y + .89 - pitch * .72, player.z - dz * 1.6);
       camera.updateMatrixWorld();
       cameraReady = true;
       snow(reduced ? 0 : dt, time);
@@ -266,7 +255,7 @@ export function createWorld(host, season = christmas) {
 }
 
 function marley(scene) {
-  const group = at(scene, -.15, 28.92);
+  const group = at(scene, .30, 32.75);
   const jumper = '#792840', skirt = '#454751', hair = '#c89562', skin = '#edb896';
   for (const side of [-1, 1]) {
     shape(group, sphere, '#66758a', side * .15, .34, 0, .12, .33, .11);
@@ -318,4 +307,108 @@ function smallAnimal(scene, dog = false) {
 function poseAnimal(model, actor, time, reduced) {
   model.position.set(actor.x, actor.y + (actor.moving && !reduced ? Math.abs(Math.sin(time * 20)) * .078 : 0), actor.z);
   model.rotation.y = actor.facing;
+}
+
+function makeSnowTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const tile = ctx.createImageData(128, 128);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+    const i = (y * 128 + x) * 4;
+    const tone = 60 + noise(x * .15, y * .15) * 68 + noise(x * .92, y * .92) * 45 + noise(x, y) * 24;
+    tile.data.set([tone, tone, tone, 255], i);
+  }
+  ctx.putImageData(tile, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(36, 36);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function twilight(scene, season) {
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(125, 32, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: { zenith: { value: new THREE.Color(season.sky) }, horizon: { value: new THREE.Color(season.fog) } },
+    vertexShader: `
+      varying vec3 direction;
+      void main() {
+        direction = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      varying vec3 direction;
+      uniform vec3 zenith;
+      uniform vec3 horizon;
+      void main() {
+        vec3 ray = normalize(direction);
+        float height = smoothstep(-0.04, 0.63, ray.y);
+        float wisps = sin(ray.y * 41.0 + 3.0 * sin(ray.x * 4.3) + ray.z * 4.0)
+                    * sin(ray.y * 16.0 + ray.z * 3.0);
+        vec3 glow = vec3(0.14, 0.080, 0.078) * (smoothstep(0.04, 0.37, ray.x) * (1.0 - height));
+        vec3 sky = mix(horizon * 1.26 + glow, zenith, height);
+        sky += vec3(0.031, 0.025, 0.034) * wisps * (1.0 - smoothstep(0.1, 0.62, ray.y));
+        gl_FragColor = vec4(sky, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  }));
+  dome.renderOrder = -20;
+  scene.add(dome);
+  const stars = new Float32Array(180 * 3);
+  for (let i = 0; i < 180; i++) {
+    const angle = noise(i, 82) * Math.PI * 2;
+    const y = .28 + noise(i, 50) * .67;
+    const r = Math.sqrt(1 - y * y) * 118;
+    stars.set([Math.cos(angle) * r, y * 118, Math.sin(angle) * r], i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: '#e7e5f0', size: .22, fog: false, transparent: true, opacity: .69, depthWrite: false })));
+}
+
+function gardenDetails(scene) {
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1), new THREE.MeshStandardMaterial({ roughness: .98 }), 134);
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+  for (let i = 0; i < rocks.count; i++) {
+    const ring = i / (rocks.count - 1) * Math.PI * 4;
+    const radius = 5 + noise(i, 31) * 13;
+    const x = Math.cos(ring) * radius, z = -25 + Math.sin(ring) * radius * .53;
+    dummy.position.set(x, floorAt(x, z) + .03, z);
+    const size = (pathDistance(x, z) > 1.4 ? .34 : .11) + noise(i, 42) * .18;
+    dummy.rotation.set(noise(i, 3), i * 2.4, noise(i, 5));
+    dummy.scale.set(size * 1.48, size * .59, size);
+    dummy.updateMatrix();
+    rocks.setMatrixAt(i, dummy.matrix);
+    rocks.setColorAt(i, tint.set(i % 4 ? '#85939b' : '#c5d1da'));
+  }
+  rocks.receiveShadow = true;
+  scene.add(rocks);
+
+  const post = at(scene, 1.8, -14.8);
+  const plaque = new THREE.Group();
+  plaque.position.set(0, 1.61, 0);
+  plaque.rotation.y = -.23;
+  post.add(plaque);
+  shape(post, box, '#67504a', 0, .84, 0, .14, 1.68, .16);
+  shape(plaque, box, '#74554a', 0, 0, 0, 1.84, .48, .15);
+  shape(plaque, box, '#d3dee6', 0, .25, -.01, 1.87, .09, .18);
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.font = '600 55px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fae8c4';
+  ctx.fillText('Snowdrop’s Garden', 256, 65, 473);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.82, .453),
+    new THREE.MeshBasicMaterial({ transparent: true, map: texture, side: THREE.DoubleSide }));
+  sign.position.z = .084;
+  plaque.add(sign);
 }

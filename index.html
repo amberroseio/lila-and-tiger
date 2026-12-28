@@ -6,8 +6,7 @@
   <meta name="theme-color" content="#121c24">
   <title>Lila &amp; Tiger — Christmas in Lantern Hollow</title>
   <link rel="stylesheet" href="./base.css">
-  <link rel="stylesheet" href="./winter.css">
-  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+  <link rel="stylesheet" href="./winter.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -29,6 +28,7 @@
     </div>
     <div class="location-label" id="location" hidden><i></i><div id="character-label">LILA</div><span id="location-label">HOME PORCH</span></div>
     <div id="compass" class="compass" hidden><div id="compass-label"></div><div class="ticks"></div><span aria-hidden="true">▾</span></div>
+    <div class="route-hint" id="route-hint" aria-hidden="true" hidden><i>↑</i><span></span></div>
     <div class="waypoint" id="waypoint" aria-hidden="true" hidden><span>◇</span><strong></strong><small></small></div>
     <div class="chase" id="chase" role="status" hidden></div>
     <div class="toast" id="toast" role="status" hidden><div id="toast-type"></div><strong id="toast-title"></strong><p id="toast-copy"></p></div>
@@ -40,7 +40,7 @@
     <div class="touch-controls" id="touch-controls" hidden>
       <button data-move="ShiftLeft" class="touch-run" aria-label="Run">Run</button>
       <button data-move="KeyW" aria-label="Move forward">↑</button>
-      <div><button data-move="KeyA" aria-label="Move left">←</button><button data-move="KeyS" aria-label="Move back">↓</button><button data-move="KeyD" aria-label="Move right">→</button></div>
+      <div><button data-move="ArrowLeft" aria-label="Turn left">←</button><button data-move="KeyS" aria-label="Move back">↓</button><button data-move="ArrowRight" aria-label="Turn right">→</button></div>
     </div>
     <button class="primary action" id="action-button" hidden><kbd>E</kbd> <span>Meow</span></button>
   </main>
@@ -48,9 +48,9 @@
     <div class="control-strip" aria-label="Controls">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span>
       <span><kbd>Shift</kbd> Run</span>
-      <span><kbd>Drag</kbd> Look</span>
+      <span><kbd>Mouse</kbd> Look</span>
     </div>
-    <div class="touch-tip">Drag to look · Arrows to walk</div>
+    <div class="touch-tip">Drag to look · Arrows to walk and turn</div>
     <div class="footer-actions">
       <button class="text-button" id="help-button">Controls <span aria-hidden="true">↗</span></button>
     </div>
@@ -59,6 +59,6 @@
     <div class="panel-header"><div><div class="eyebrow">LANTERN HOLLOW</div><h2 id="panel-title"></h2></div><button id="close-panel" class="close" aria-label="Close panel">×</button></div>
     <div id="panel-body"></div>
   </dialog>
-  <script type="module" src="./game.js"></script>
+  <script type="module" src="./game.js?v=2"></script>
 </body>
 </html>

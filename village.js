@@ -1,38 +1,108 @@
 import { noise } from './noise.js';
 
-export const edge = 42;
-export const home = { id: 'home', name: 'Home Porch', x: 0, z: 26 };
-export const places = [
-  { id: 'moss', name: 'Moss', place: 'Christmas Tree', x: -5, z: 12, coat: '#718393', bib: '#d3dde0', note: 'Moss has been counting lights on the Christmas tree.' },
-  { id: 'fig', name: 'Fig', place: 'Baker’s Lane', x: -23, z: 1, coat: '#695249', bib: '#b78259', note: 'Fig promises to bring the ribbon from the bakery box.' },
-  { id: 'snowdrop', name: 'Snowdrop', place: 'North Lookout', x: -1, z: -24, coat: '#ece6db', bib: '#fff6ee', note: 'Snowdrop spotted the first star over the ridge.' },
-  { id: 'pepper', name: 'Pepper', place: 'Lantern Garden', x: 22, z: -5, coat: '#3f3b4d', bib: '#a597a9', note: 'Pepper was keeping the garden lantern company.' }
+export const edge = 45;
+export const home = { id: 'home', name: 'Home', x: 0, z: 30.5 };
+export const cottages = [
+  { id: 'marley', name: 'Marley’s House', x: 0, z: 34, w: 12, d: 10, wall: '#b5a394', trim: '#4b3736', roof: '#424859', turn: Math.PI, furnishing: '#6f3f42' },
+  { id: 'lil', name: 'Lil’s House', x: -23, z: -7, w: 12, d: 10, wall: '#d0b79f', trim: '#523b34', roof: '#5d525b', turn: 0, furnishing: '#846348' },
+  { id: 'scrappy', name: 'Scrappy’s House', x: 24, z: -15, w: 12, d: 10, wall: '#a8ada0', trim: '#3d4b43', roof: '#3e4856', turn: 0, furnishing: '#546e62' },
+  { id: 'west', name: 'Hill Cottage', x: -25, z: -28, w: 10, d: 9, wall: '#b59b86', trim: '#4a3b36', roof: '#454a58', turn: 0, furnishing: '#7e6356' },
+  { id: 'north', name: 'Ridge Cottage', x: 23, z: -33, w: 10, d: 9, wall: '#b1a1a4', trim: '#4e404e', roof: '#404b5b', turn: 0, furnishing: '#63526e' },
+  { id: 'mango', name: 'Mango’s House', x: -19, z: 28, w: 12, d: 10, wall: '#c2ac89', trim: '#514036', roof: '#535155', turn: Math.PI, furnishing: '#996349' },
+  { id: 'east', name: 'Garden Cottage', x: 20, z: 25, w: 12, d: 10, wall: '#c39c89', trim: '#5b3b38', roof: '#3f4d5a', turn: Math.PI, furnishing: '#806556' }
 ];
 
-export const cottages = [
-  { x: 1, z: 33, w: 8, d: 7, wall: '#673f39', roof: '#354654', turn: Math.PI },
-  { x: -22, z: -6, w: 8, d: 7, wall: '#725847', roof: '#43495d', turn: 0 },
-  { x: 24, z: -15, w: 7, d: 6, wall: '#536151', roof: '#364453', turn: 0 },
-  { x: -23, z: -27, w: 6, d: 5, wall: '#6f5548', roof: '#344651', turn: 0 },
-  { x: 23, z: -29, w: 7, d: 7, wall: '#59546a', roof: '#394854', turn: 0 },
-  { x: -18, z: 26, w: 7, d: 6, wall: '#5d5243', roof: '#414452', turn: Math.PI },
-  { x: 19, z: 23, w: 8, d: 6, wall: '#755749', roof: '#3f4d5a', turn: Math.PI }
+export const doorwayWidth = 2.65;
+export const wallHeight = 3.8;
+export const wallDepth = .34;
+export const doorwayHeight = 2.85;
+
+export function cottageSpace(cottage, x, z) {
+  const direction = cottage.turn ? -1 : 1;
+  return { x: (x - cottage.x) * direction, z: (z - cottage.z) * direction };
+}
+
+export function cottagePoint(cottage, x, z) {
+  const direction = cottage.turn ? -1 : 1;
+  return { x: cottage.x + x * direction, z: cottage.z + z * direction };
+}
+
+export function cottageAt(x, z) {
+  return cottages.find(c => Math.abs(x - c.x) < c.w / 2 && Math.abs(z - c.z) < c.d / 2);
+}
+
+export function cottageWalls(c) {
+  const frontWidth = (c.w - doorwayWidth) / 2;
+  const frontX = (c.w + doorwayWidth) / 4;
+  return [
+    { x: -c.w / 2, z: 0, w: wallDepth, d: c.d },
+    { x: c.w / 2, z: 0, w: wallDepth, d: c.d },
+    { x: 0, z: -c.d / 2, w: c.w + wallDepth, d: wallDepth },
+    { x: -frontX, z: c.d / 2, w: frontWidth, d: wallDepth },
+    { x: frontX, z: c.d / 2, w: frontWidth, d: wallDepth }
+  ];
+}
+
+export function cottageFurniture(c) {
+  return [
+    { id: 'fireplace', x: 0, z: -c.d / 2 + .60, w: 2.8, d: 1.10 },
+    { id: 'bench', x: -c.w / 2 + 1.02, z: -.4, w: 1.30, d: 3.20 },
+    { id: 'table', x: c.w / 2 - 2.48, z: -.70, w: 2.36, d: 2.06 },
+    { id: 'cabinet', x: c.w / 2 - 1.86, z: -c.d / 2 + .72, w: 2.14, d: .94 }
+  ];
+}
+
+function sibling(cottageId, details) {
+  const cottage = cottages.find(c => c.id === cottageId);
+  return { ...cottagePoint(cottage, .48, 1.55), cottage, place: cottage.name, ...details };
+}
+
+// Keep the original task IDs so existing Christmas Eve saves still open.
+export const places = [
+  sibling('mango', { id: 'moss', name: 'Mango', coat: '#bb7648', bib: '#edcfad', stripe: '#873f28', eyes: '#a2a263',
+    note: 'Mango, one of Tiger’s siblings, is bringing a ribbon for the Christmas tree.',
+    task: 'Set the plant upright', tempting: 'Tiger is after Mango’s poinsettia!', mishap: 'Tiger knocked Mango’s plant over.', color: '#c63548' }),
+  sibling('lil', { id: 'fig', name: 'Lil', coat: '#7b797e', bib: '#e3d8cf', stripe: '#4a4952', eyes: '#8dad8a',
+    note: 'Tiger’s sibling Lil saved a little parcel for him.',
+    task: 'Stack the parcels', tempting: 'Tiger is eyeing Lil’s parcels!', mishap: 'Tiger knocked Lil’s parcels across the floor.', color: '#c57e4b' }),
+  { id: 'snowdrop', name: 'Snowdrop', place: 'Snowdrop’s Garden', x: 3.6, z: -31, coat: '#ddd9d4', bib: '#fff7ef',
+    eyes: '#8ba7b5', note: 'Snowdrop helped Lila hang the rescued ornaments.' },
+  sibling('scrappy', { id: 'pepper', name: 'Scrappy', coat: '#4d403c', bib: '#b79a80', stripe: '#393133', eyes: '#ae9b61',
+    note: 'Tiger’s sibling Scrappy is ready to come over for supper.',
+    task: 'Ask Scrappy to fix the lights', tempting: 'Tiger is after Scrappy’s unplugged light cord!',
+    mishap: 'Tiger got to the cord. Scrappy can swap it out.', color: '#ffc270' })
 ];
 
 export const roads = [
-  [[0, 31], [0, 22], [-5, 12], [-9, 2], [-6, -11], [-1, -24], [2, -32]],
-  [[-30, 3], [-23, 1], [-9, 2], [5, 3], [13, 0], [22, -5], [29, -10]],
-  [[-26, 25], [-17, 21], [0, 22], [12, 17], [21, 12], [22, -5]]
+  [[0, 29], [0, 22], [-5, 12], [-9, 2], [0, -9], [-1, -15], [-6, -20], [-8, -25], [-5, -30], [4, -34], [11, -30], [13, -24], [10, -18], [5, -14]],
+  [[-30, 3], [-23, 1], [-23, -2], [-23, 1], [-9, 2], [5, 3], [13, 0], [24, -6], [24, -10], [33, -7]],
+  [[-28, 22], [-19, 23], [-15, 20], [0, 22], [12, 17], [20, 20], [21, 12], [24, -6]],
+  [[-35, -13], [-25, -17], [-25, -23.5], [-25, -17], [0, -11], [17, -21], [23, -28.5]]
 ];
 
 export const christmas = {
-  sky: '#8398be', fog: '#9caecb', snow: '#bbd1e4', path: '#95a7bb',
-  ambient: '#c2d7ff', sun: '#ffcfaa', needles: '#254e4d', snowfall: true
+  sky: '#192b50', fog: '#6e86ab', snow: '#c1d1e3', path: '#9aaabf',
+  ambient: '#b9d1ff', sun: '#ffddbf', needles: '#315951', snowfall: true
 };
 
-export function floorAt(x, z) {
+function terrainAt(x, z) {
   return noise(x * .045, z * .045) * 1.65 + noise(x * .15, z * .15) * .24
     + Math.max(0, -z - 12) * .055;
+}
+
+export function cottageFloor(c) {
+  return terrainAt(c.x, c.z) + .05;
+}
+
+export function floorAt(x, z) {
+  const terrain = terrainAt(x, z);
+  for (const c of cottages) {
+    const margin = Math.max(Math.abs(x - c.x) - c.w / 2, Math.abs(z - c.z) - c.d / 2);
+    if (margin > 2) continue;
+    const weight = Math.max(0, margin / 2);
+    return cottageFloor(c) + (terrain - cottageFloor(c)) * weight;
+  }
+  return terrain;
 }
 
 export function pathDistance(x, z) {
@@ -48,41 +118,27 @@ export function pathDistance(x, z) {
   return closest;
 }
 
-export function canWalk(x, z, padding = .34) {
-  return Math.abs(x) < edge && Math.abs(z) < edge &&
-    cottages.every(c => Math.abs(x - c.x) > c.w / 2 + padding || Math.abs(z - c.z) > c.d / 2 + padding) &&
-    Math.hypot(x + 8, z - 12) > .8 + padding;
-}
-
-const layout = [
-  '###########',
-  '#...#.....#',
-  '#.#.#.###.#',
-  '#.#...#...#',
-  '#.#####.#.#',
-  '#.....#.#.#',
-  '###.#.#.#.#',
-  '#...#...#.#',
-  '#####.#####'
-];
-export const cellSize = 2.8;
-export function mazeCell(column, row) {
-  return { x: (column - 5) * cellSize, z: -36 + row * cellSize };
-}
-export const hedgeCells = layout.flatMap((row, y) => [...row].flatMap((cell, x) => cell === '#' ? [mazeCell(x, y)] : []));
-export const ornaments = [[9, 7], [1, 1], [9, 1]].map(([x, z], index) => ({
-  ...mazeCell(x, z), id: 'ornament-' + index, name: ['Red ornament', 'Gold ornament', 'Blue ornament'][index],
+export const ornaments = [[-6.4, -22], [-3.4, -30.6], [10.5, -24]].map(([x, z], index) => ({
+  x, z, id: 'ornament-' + index, name: ['Red ornament', 'Gold ornament', 'Blue ornament'][index],
   color: ['#e5505a', '#ffcd66', '#81cff4'][index]
 }));
+export const garden = { id: 'garden', name: 'Snowdrop’s Garden', x: -1, z: -15 };
+export const gardenRoute = [[-1, -17.5], [-5.2, -18.3], [-8.2, -22.4], [-7.8, -27.8], [-3.9, -31.8], [2.4, -34.8],
+  [7.4, -33.3], [11.5, -28.8], [12.6, -23.8], [9.7, -19.6], [5.3, -16.4], [1.4, -18.5]]
+  .map(([x, z]) => ({ x, z }));
+export const gardenMouse = { id: 'garden-mouse', name: 'Garden mouse', ...gardenRoute[0] };
 export const cheese = { id: 'cheese', name: 'Christmas cheese', x: 2.6, z: 27.5 };
-Object.assign(places[2], mazeCell(5, 1), { place: 'Christmas Maze', note: 'Snowdrop helped Lila hang the rescued ornaments.' });
-Object.assign(places[0], { task: 'Set the plant upright', tempting: 'Tiger is after the poinsettia!', mishap: 'Tiger knocked the porch plant over.', color: '#c63548' });
-Object.assign(places[1], { task: 'Stack the parcels', tempting: 'Tiger is eyeing the bakery parcels!', mishap: 'Tiger knocked the bakery’s parcels into the snow.', color: '#c57e4b' });
-Object.assign(places[3], { task: 'Ask Pepper to fix the lights', tempting: 'Tiger is after the unplugged light cord!', mishap: 'Tiger got to the cord. Pepper can swap it out.', color: '#ffc270' });
+
+const solids = cottages.map(cottage => ({ cottage, boxes: [...cottageWalls(cottage), ...cottageFurniture(cottage)] }));
+
 export function walkable(x, z, padding = .34) {
-  return canWalk(x, z, padding) && hedgeCells.every(wall =>
-    Math.abs(x - wall.x) > cellSize / 2 + padding || Math.abs(z - wall.z) > cellSize / 2 + padding
-  );
+  if (Math.abs(x) >= edge || Math.abs(z) >= edge || Math.hypot(x + 8, z - 12) <= .8 + padding) return false;
+  for (const { cottage, boxes } of solids) {
+    if (Math.abs(x - cottage.x) > cottage.w / 2 + 1 || Math.abs(z - cottage.z) > cottage.d / 2 + 1) continue;
+    const local = cottageSpace(cottage, x, z);
+    if (boxes.some(box => Math.abs(local.x - box.x) < box.w / 2 + padding && Math.abs(local.z - box.z) < box.d / 2 + padding)) return false;
+  }
+  return true;
 }
 
 export const mice = [
@@ -90,7 +146,6 @@ export const mice = [
   { id: 'mouse-2', name: 'Porch mouse', x: 7, z: 24, exitX: 12, exitZ: 29 }
 ];
 export const dogs = [
-  { x: -32, z: -4 },
-  { x: 32, z: 10 }
+  { x: -35, z: -4 },
+  { x: 35, z: 10 }
 ];
-export const mazeGate = { id: 'maze', name: 'Christmas Maze', ...mazeCell(5, 8) };

@@ -1,5 +1,5 @@
-import { places, ornaments, mice, dogs, home, cheese, mazeGate, floorAt, walkable } from './village.js';
-import { drawMap, mapTargets, pickTarget } from './map.js';
+import { places, ornaments, mice, dogs, home, cheese, garden, gardenRoute, gardenMouse, cottageAt, cottagePoint, floorAt, walkable } from './village.js?v=2';
+import { drawMap, mapTargets, pickTarget } from './map.js?v=2';
 
 const $ = id => document.getElementById(id);
 const panel = $('panel'), body = $('panel-body'), stage = $('stage'), scene = $('scene');
@@ -12,7 +12,7 @@ const actor = (x, z) => ({ x, z, y: floorAt(x, z), facing: 0, moving: false, ste
 const state = {
   player: actor(0, 21), kitten: actor(1.45, 22), yaw: .12, pitch: .12,
   invited: new Set(), collected: new Set(), scared: new Set(), mischief: new Set(), stopped: new Set(),
-  mazeEntered: false, called: false, cheeseSaved: false, finished: false, chase: null,
+  gardenEntered: false, gardenMouseChased: false, gardenMouseActor: { ...actor(gardenMouse.x, gardenMouse.z), checkpoint: 1 }, called: false, cheeseSaved: false, finished: false, chase: null,
   mouseActors: mice.map(m => ({ ...actor(m.x, m.z), bolting: false })),
   dogActors: dogs.map(d => actor(d.x, d.z))
 };
@@ -27,7 +27,8 @@ function resume() {
     for (const name of ['invited', 'collected', 'scared', 'mischief', 'stopped']) {
       if (Array.isArray(data[name])) state[name] = new Set(data[name]);
     }
-    for (const name of ['mazeEntered', 'called', 'cheeseSaved', 'finished']) state[name] = data[name] === true;
+    state.gardenEntered = data.gardenEntered === true || data.mazeEntered === true;
+    for (const name of ['gardenMouseChased', 'called', 'cheeseSaved', 'finished']) state[name] = data[name] === true;
   } catch {
     // Saving is optional when storage is unavailable.
   }
@@ -38,7 +39,7 @@ function save() {
     localStorage.setItem(storage, JSON.stringify({
       invited: [...state.invited], collected: [...state.collected], scared: [...state.scared],
       mischief: [...state.mischief], stopped: [...state.stopped],
-      mazeEntered: state.mazeEntered, called: state.called, cheeseSaved: state.cheeseSaved, finished: state.finished
+      gardenEntered: state.gardenEntered, gardenMouseChased: state.gardenMouseChased, called: state.called, cheeseSaved: state.cheeseSaved, finished: state.finished
     }));
   } catch {
     // The current game can continue without persistent storage.
@@ -68,13 +69,16 @@ function nextTarget() {
   const neighbor = places.find(p => !state.invited.has(p.id));
   if (!neighbor) return mice.find(m => !state.scared.has(m.id)) ?? home;
   if (neighbor.id !== 'snowdrop') return neighbor;
-  if (!state.mazeEntered) return mazeGate;
+  if (!state.gardenEntered) return garden;
+  if (!state.gardenMouseChased) return { ...state.gardenMouseActor, id: gardenMouse.id, name: gardenMouse.name };
   return ornaments.find(o => !state.collected.has(o.id)) ?? neighbor;
 }
 
 function currentTarget() {
   if (selected && !mapTargets(state).some(mark => mark.id === selected.id && !state.invited.has(mark.id))) selected = null;
-  return state.chase || state.called || state.finished ? nextTarget() : selected || nextTarget();
+  if (state.chase) return nextTarget();
+  if (selected?.id === gardenMouse.id) return { ...state.gardenMouseActor, id: gardenMouse.id, name: gardenMouse.name };
+  return selected || nextTarget();
 }
 
 function progress() {
@@ -94,7 +98,7 @@ function populateMap() {
   const canvas = make('canvas', '', 'field-map');
   canvas.width = 720;
   canvas.height = 500;
-  canvas.setAttribute('aria-label', 'Map of Lantern Hollow, showing the village and Christmas hedge maze');
+  canvas.setAttribute('aria-label', 'Map of Lantern Hollow, showing Home, the houses, and Snowdrop’s Garden');
   canvas.addEventListener('click', event => {
     const mark = pickTarget(canvas, event, state);
     if (mark) setTarget(mark);
@@ -118,7 +122,7 @@ function populateJournal() {
     const card = make('article', '', 'journal-card');
     const invited = state.invited.has(friend.id);
     const task = friend.id === 'snowdrop'
-      ? 'Find the three ornaments in the hedge maze (' + state.collected.size + ' / 3).'
+      ? 'Chase the garden mouse and find the three ornaments (' + state.collected.size + ' / 3).'
       : state.stopped.has(friend.id) ? 'Tiger backed off. Invite ' + friend.name + ' to supper.'
       : state.mischief.has(friend.id) ? friend.task + ' and invite ' + friend.name + '.'
       : 'Meet ' + friend.name + ' and keep an eye on Tiger.';
@@ -138,7 +142,7 @@ function populateJournal() {
 function populateHelp() {
   const rows = [
     ['W A S D / ↑ ↓', 'Walk. Use the on-screen arrows on a touchscreen.'],
-    ['Mouse drag / ← →', 'Look around. Drag the scene on a touchscreen.'],
+    ['Mouse / ← →', 'Turn with the arrow keys or drag the view. Click the scene to use mouse-look, then press Esc to release it. On touchscreens, drag or hold the turn arrows.'],
     ['Shift / Run button', 'Sprint after Tiger or escape the dogs.'],
     ['E / tap action', 'Nudge Tiger away up close, tidy his messes, invite a friend, or pick up an ornament.'],
     ['M / J', 'Open the village map or your journal.'],
@@ -155,6 +159,7 @@ function showPanel(name) {
   if (panel.open && openPanel === name) { panel.close(); return; }
   keys.clear();
   drag = null;
+  if (document.pointerLockElement) document.exitPointerLock();
   openPanel = name;
   $('panel-title').textContent = {
     map: 'Village map', journal: 'Christmas journal', help: 'Controls',
@@ -204,12 +209,15 @@ function approach(cat, point, speed, dt, padding = .27) {
 
 function advanceLila(dt) {
   const { player } = state;
-  state.yaw += (Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'))) * dt * 1.95;
+  const turning = Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'));
+  state.yaw += turning * dt * 3.05;
   const front = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
   const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
-  const scale = dt * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 8.3 : 4.25) / (Math.hypot(front, side) || 1);
+  player.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const scale = dt * (player.running ? 8.3 : 4.25) / (Math.hypot(front, side) || 1);
   move(player, (side * Math.cos(state.yaw) - front * Math.sin(state.yaw)) * scale,
     (-side * Math.sin(state.yaw) - front * Math.cos(state.yaw)) * scale, .34);
+  if (!player.moving && (turning || drag || document.pointerLockElement)) player.facing += Math.atan2(Math.sin(state.yaw - player.facing), Math.cos(state.yaw - player.facing)) * Math.min(1, dt * 15);
   if (!trail.length || distance(trail.at(-1), player) > .38) trail.push({ x: player.x, z: player.z });
 }
 
@@ -248,7 +256,8 @@ function advanceTiger(dt) {
     return;
   }
   if (trail.length > 80) trail.splice(0, trail.length - 80);
-  if (distance(kitten, player) < 1.24) {
+  const sameRoom = cottageAt(kitten.x, kitten.z) === cottageAt(player.x, player.z);
+  if (distance(kitten, player) < 1.24 && sameRoom) {
     kitten.moving = false;
     trail.length = 0;
     return;
@@ -282,9 +291,20 @@ function advanceAnimals(dt) {
       notify('Yard', 'Mouse chased away', state.scared.size + ' / ' + mice.length + ' mice have scurried out of the yard.');
     }
   });
+  const runner = state.gardenMouseActor;
+  if (state.gardenEntered && !state.gardenMouseChased) {
+    const goal = gardenRoute[runner.checkpoint];
+    const gap = distance(runner, state.player);
+    if (goal && gap < 9 && (runner.checkpoint > 1 || gap < 4.6)) {
+      const catchable = runner.checkpoint >= 5 && gap < 1.5;
+      if (!catchable) approach(runner, goal, 6, dt, .12);
+      else runner.moving = false;
+      if (distance(runner, goal) < .17) runner.checkpoint++;
+    } else runner.moving = false;
+  }
   dogs.forEach((dog, index) => {
     const cat = state.dogActors[index];
-    const inTerritory = distance(state.player, dog) < 10.5;
+    const inTerritory = !cottageAt(state.player.x, state.player.z) && distance(state.player, dog) < 10.5;
     const nearby = distance(state.player, cat);
     approach(cat, inTerritory ? state.player : dog, inTerritory ? 5.45 : 3.3, dt, .48);
     if (inTerritory && nearby < 7 && elapsed > dogWarningUntil) {
@@ -303,15 +323,16 @@ function advanceAnimals(dt) {
 }
 
 function tasks() {
-  if (!state.mazeEntered && distance(state.player, mazeGate) < 3.6) {
-    state.mazeEntered = true;
-    if (selected?.id === mazeGate.id) selected = null;
+  if (!state.gardenEntered && distance(state.player, garden) < 3.6) {
+    state.gardenEntered = true;
+    if (selected?.id === garden.id) selected = null;
     save();
-    notify('Christmas maze', 'Three ornaments are missing', 'Tiger chased a ribbon into the hedges. Find the ornaments he scattered, then visit Snowdrop.');
+    notify('Snowdrop’s Garden', 'Chase the mouse!', 'Hold Shift or Run and follow the mouse down the paths. Look for three dropped ornaments along the way.');
   }
   if (state.finished || state.chase) return;
   if (!state.called && state.invited.size === places.length && state.scared.size === mice.length) {
     state.called = true;
+    selected = null;
     save();
     notify('Marley calls', 'Lila! Tiger! Time to come home!', 'Head to the porch together. Tiger has the Christmas cheese in his sights.');
   }
@@ -321,7 +342,8 @@ function tasks() {
   }
   if (state.called) return;
   const target = places.find(p => p.task && !state.stopped.has(p.id) && !state.mischief.has(p.id) &&
-    !state.invited.has(p.id) && distance(state.player, p) < 7 && distance(state.kitten, p) < 9);
+    !state.invited.has(p.id) && cottageAt(state.player.x, state.player.z) === p.cottage &&
+    cottageAt(state.kitten.x, state.kitten.z) === p.cottage && distance(state.player, p) < 6);
   if (target) startChase(target);
 }
 
@@ -330,11 +352,19 @@ function getAction() {
   if (state.chase) {
     return distance(state.player, state.kitten) <= chaseRange ? { label: 'Nudge Tiger', run: () => finishChase(true) } : null;
   }
-  const ornament = ornaments.find(o => state.mazeEntered && !state.collected.has(o.id) && distance(state.player, o) < 1.65);
+  const runner = state.gardenMouseActor;
+  if (state.gardenEntered && !state.gardenMouseChased && runner.checkpoint >= 5 && distance(state.player, runner) < 1.65) {
+    return { label: 'Shoo the garden mouse', run: () => {
+      state.gardenMouseChased = true;
+      save();
+      notify('Snowdrop’s Garden', 'Mouse chased away', 'The mouse scurries into the bushes. Bring any missing ornaments to Snowdrop.');
+    } };
+  }
+  const ornament = ornaments.find(o => state.gardenEntered && !state.collected.has(o.id) && distance(state.player, o) < 1.65);
   if (ornament) return { label: 'Pick up ' + ornament.name.toLowerCase(), run: () => {
     state.collected.add(ornament.id);
     save();
-    notify('Christmas maze', ornament.name + ' found', state.collected.size + ' / 3 ornaments found.');
+    notify('Snowdrop’s Garden', ornament.name + ' found', state.collected.size + ' / 3 ornaments found.');
   } };
   if (state.called && distance(state.player, cheese) < 1.92 && !state.cheeseSaved && state.mischief.has(cheese.id)) {
     return { label: 'Cover the Christmas cheese', run: () => {
@@ -346,11 +376,12 @@ function getAction() {
   if (state.called && state.cheeseSaved && distance(state.player, home) < 2.0) {
     return { label: 'Join Marley for supper', run: () => { state.finished = true; save(); showPanel('ending'); } };
   }
-  const friend = places.find(p => !state.invited.has(p.id) && distance(state.player, p) < 2.5 &&
+  const parentHouse = cottageAt(state.player.x, state.player.z);
+  const friend = places.find(p => !state.invited.has(p.id) && (!p.cottage || parentHouse === p.cottage) && distance(state.player, p) < 2.5 &&
     (p.id === 'snowdrop' || state.stopped.has(p.id) || state.mischief.has(p.id)));
   if (!friend) return null;
-  if (friend.id === 'snowdrop' && state.collected.size < ornaments.length) {
-    return { label: 'Talk to Snowdrop', run: () => notify('Snowdrop', 'Let’s find the ornaments', 'Find all three in the hedge maze before we go home.') };
+  if (friend.id === 'snowdrop' && (!state.gardenMouseChased || state.collected.size < ornaments.length)) {
+    return { label: 'Talk to Snowdrop', run: () => notify('Snowdrop', 'Can you help in the garden?', 'Chase away the mouse and find all three ornaments before we go home.') };
   }
   return {
     label: state.mischief.has(friend.id) ? friend.task : 'Invite ' + friend.name,
@@ -373,16 +404,27 @@ function updateHud() {
   const heading = (Math.round(-state.yaw * 180 / Math.PI) % 360 + 360) % 360;
   $('compass-label').textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(heading / 45) % 8] + ' ' + String(heading).padStart(3, '0') + '°';
   const nearest = [...places, home].find(point => distance(player, point) < 7);
-  $('location-label').textContent = state.mazeEntered && player.z < -12 && Math.abs(player.x) < 16 ? 'Christmas Maze' : nearest?.place || nearest?.name || 'Lantern Hollow';
+  const inside = cottageAt(player.x, player.z);
+  const inGarden = player.z < -12 && Math.abs(player.x) < 15;
+  $('location-label').textContent = inside?.name ?? (inGarden ? 'Snowdrop’s Garden' : nearest?.place || nearest?.name || 'Lantern Hollow');
   const target = currentTarget();
-  const point = target && world.project(target);
+  const house = target?.id === home.id ? cottageAt(home.x, home.z) : target?.cottage;
+  const destination = house && house !== inside ? { ...target, ...cottagePoint(house, 0, house.d / 2 + .65) } : target;
+  const point = destination && world.project(destination);
+  const hint = $('route-hint');
+  hint.hidden = !destination || Boolean(point);
+  if (destination && !point) {
+    const bearing = Math.atan2(player.x - destination.x, player.z - destination.z);
+    hint.querySelector('i').style.transform = 'rotate(' + (state.yaw - bearing) + 'rad)';
+    hint.querySelector('span').textContent = destination.name + ' · ' + Math.round(distance(destination, player)) + ' m';
+  }
   const waypoint = $('waypoint');
   waypoint.hidden = !point;
   if (point) {
     waypoint.style.left = point.x + '%';
     waypoint.style.top = point.y + '%';
-    waypoint.querySelector('strong').textContent = target.name;
-    waypoint.querySelector('small').textContent = Math.round(distance(target, player)) + ' m';
+    waypoint.querySelector('strong').textContent = destination.name;
+    waypoint.querySelector('small').textContent = Math.round(distance(destination, player)) + ' m';
   }
   $('chase').hidden = !chase;
   if (chase) {
@@ -396,7 +438,7 @@ function updateHud() {
 
 function step(now) {
   requestAnimationFrame(step);
-  const dt = lastFrame ? Math.min(.05, (now - lastFrame) / 1000) : .016;
+  const dt = lastFrame ? Math.min(.077, (now - lastFrame) / 1000) : .016;
   lastFrame = now;
   if (panel.open) return;
   elapsed += dt;
@@ -420,7 +462,7 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js');
+    const { createWorld } = await import('./world.js?v=2');
     world = createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
@@ -463,14 +505,14 @@ window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => { keys.clear(); drag = null; });
 document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
 scene.addEventListener('pointerdown', event => {
-  if (!playing || panel.open || event.button !== 0) return;
+  if (!playing || panel.open || document.pointerLockElement || event.button !== 0) return;
   drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
   scene.setPointerCapture(event.pointerId);
 });
 scene.addEventListener('pointermove', event => {
   if (drag?.id !== event.pointerId) return;
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-  state.yaw -= dx * .005;
+  state.yaw -= dx * (event.pointerType === 'touch' ? .009 : .0065);
   state.pitch = Math.max(-.24, Math.min(.40, state.pitch + dy * .003));
   drag.x = event.clientX;
   drag.y = event.clientY;
@@ -482,9 +524,21 @@ scene.addEventListener('pointerup', event => {
     const kitten = world.project(state.kitten, .52);
     const rect = stage.getBoundingClientRect();
     if (kitten && Math.hypot(event.clientX - rect.left - rect.width * kitten.x / 100,
-      event.clientY - rect.top - rect.height * kitten.y / 100) < 64) interact();
+      event.clientY - rect.top - rect.height * kitten.y / 100) < 64) {
+      interact();
+      drag = null;
+      return;
+    }
+  }
+  if (drag.travel < 7 && event.pointerType === 'mouse' && !document.pointerLockElement) {
+    try { scene.requestPointerLock?.()?.catch(() => {}); } catch { /* Dragging also works without pointer lock. */ }
   }
   drag = null;
+});
+document.addEventListener('mousemove', event => {
+  if (document.pointerLockElement !== scene || panel.open) return;
+  state.yaw -= event.movementX * .0047;
+  state.pitch = Math.max(-.24, Math.min(.40, state.pitch + event.movementY * .003));
 });
 scene.addEventListener('pointercancel', () => { drag = null; });
 for (const button of document.querySelectorAll('[data-move]')) {

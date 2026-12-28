@@ -1,14 +1,14 @@
 # Lila & Tiger
 
-A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shrewsbury, England. Play as Lila with her kitten Tiger beside her. Befriend four cats, retrieve the ornaments in the hedge maze, and chase the mice out of the yard. When Marley calls, get both cats home and keep Tiger away from the Christmas cheese.
+A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shrewsbury, England. Play as Lila with her kitten Tiger beside her. Visit Mango, Lil, and Scrappy, Tiger’s siblings, inside their cottages. Chase a mouse along the paths in Snowdrop’s Garden, pick up the missing ornaments, and shoo the mice from the yard. The village map marks Home and the garden. When Marley calls, get both cats home and keep Tiger away from the Christmas cheese.
 
 [Play on GitHub Pages](https://amberroseio.github.io/lila-and-tiger/)
 
 - **Walk** with W, A, S, D. Hold Shift to run.
-- **Look** by dragging the scene or pressing Left and Right.
+- **Look** by dragging the scene or pressing Left and Right. On a desktop, click the scene for mouse-look and press Esc to release it.
 - **Interact** with E or tap the on-screen action. Get close to Tiger to nudge him away from trouble.
 - **Open the map or journal** with M or J.
-- **On touchscreens**, use the arrow and Run buttons and drag to look.
+- **On touchscreens**, use Up and Down to walk, Left and Right to turn, and Run to sprint. Drag the scene to look around.
 
 Task progress saves to the browser. Use Controls to restart Christmas Eve.
 
