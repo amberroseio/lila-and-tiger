@@ -1,9 +1,9 @@
 import * as THREE from './vendor/three.module.min.js';
 import { makeCat, shape } from './cats.js?v=5';
 import { loadCatPortraits } from './cat-portraits.js?v=5';
-import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, gardenMouse, walkable } from './village.js?v=5';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, walkable } from './village.js?v=6';
 import { noise } from './noise.js';
-import { makeCottage } from './cottages.js?v=5';
+import { makeCottage, animateHearths } from './cottages.js?v=6';
 import { plantEvergreens } from './evergreens.js?v=5';
 
 const box = new THREE.BoxGeometry();
@@ -114,7 +114,9 @@ export async function createWorld(host, season = christmas) {
   cottages.forEach(c => makeCottage(scene, c));
   const roomLight = new THREE.PointLight('#ffd1a2', 38, 11.5, 2);
   roomLight.position.set(0, -20, 0);
-  scene.add(roomLight);
+  const hearthLight = new THREE.PointLight('#ff8b46', 0, 6.1, 2);
+  hearthLight.position.set(0, -20, 0);
+  scene.add(roomLight, hearthLight);
   plantEvergreens(scene, mobile);
   gardenDetails(scene);
   for (const [x, z] of [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [5, 13], [16, 12]]) {
@@ -160,6 +162,10 @@ export async function createWorld(host, season = christmas) {
     group.traverse(child => { child.castShadow = false; });
     return [p.id, group];
   }));
+  const upstairsProps = new Map(houseTasks.map(task => [task.id, makeMischiefProp(scene, task)]));
+  const banks = new Map(snowbanks.map(bank => [bank.id, makeSnowbank(scene, bank)]));
+  const pawTrail = makePawTrail(scene);
+  let displayedHide = null;
   const baubles = new Map(ornaments.map(o => {
     const group = at(scene, o.x, o.z);
     shape(group, sphere, o.color, 0, .29, 0, .26, .263, .26);
@@ -184,6 +190,7 @@ export async function createWorld(host, season = christmas) {
   const portraitCamera = new THREE.PerspectiveCamera(32, 1, .04, 20);
   let cameraReady = false;
   let indoorLightIntensity = 0;
+  let runnerBlend = 0;
   let scaleCheck = 0;
   let samplingTime = 0;
   let renderFrames = 0;
@@ -221,9 +228,22 @@ export async function createWorld(host, season = christmas) {
       }
       const { player, kitten, yaw, pitch, invited, mischief, collected, finished, cheeseSaved } = state;
       const inside = cottageAt(player.x, player.z);
+      const upper = upstairs(inside, player.y);
+      const stairs = onStairway(inside, player.x, player.z);
+      const hide = state.snowHide;
       indoorLightIntensity = THREE.MathUtils.lerp(indoorLightIntensity, inside ? 37 : 0, Math.min(1, dt * 8));
       roomLight.intensity = indoorLightIntensity;
-      if (inside) roomLight.position.set(inside.x, floorAt(inside.x, inside.z) + 2.85, inside.z);
+      animateHearths(reduced ? 0 : time);
+      if (inside) {
+        const base = cottageFloor(inside);
+        const height = upper ? wallHeight : stairs ? Math.max(0, player.y - base - .55) : 0;
+        roomLight.position.set(inside.x + (upper ? -1.1 : 0), base + height + 2.66, inside.z);
+        const hearth = cottageFurniture(inside)[0];
+        const point = cottagePoint(inside, hearth.x, hearth.z + .6);
+        hearthLight.position.set(point.x, base + .82, point.z);
+      }
+      const flicker = reduced ? 0 : Math.sin(time * 13) * 1.7 + Math.sin(time * 43) * .9;
+      hearthLight.intensity = inside && !upper ? 9.7 + flicker : 0;
       lila.pose(player, time, player.moving, reduced);
       girl.wave.rotation.z = state.called && !finished && !reduced ? -.83 + Math.sin(time * 7) * .35 : -.15;
       mice.forEach((mouse, i) => {
@@ -233,25 +253,46 @@ export async function createWorld(host, season = christmas) {
       runnerModel.visible = state.gardenEntered && !state.gardenMouseChased && !state.finished;
       if (runnerModel.visible) poseAnimal(runnerModel, state.gardenMouseActor, time, reduced);
       dogModels.forEach((dog, i) => poseAnimal(dog, state.dogActors[i], time, reduced));
+      tiger.root.visible = !hide?.hidden;
       tiger.pose(kitten, time + .6, kitten.moving, reduced);
+      if (hide !== displayedHide) {
+        displayedHide = hide;
+        if (hide) pawTrail.place(hide);
+      }
+      pawTrail.root.visible = Boolean(hide?.hidden);
+      for (const [id, mound] of banks) {
+        mound.scale.y = hide?.bank.id === id ? 1 - hide.scoops * .17 : state.snowRescued.has(id) ? .68 : 1;
+      }
       guests.forEach(({ point, guest, seat }, i) => {
         const actor = invited.has(point.id) ? seat : { ...point, facing: Math.PI - i * .54 };
         guest.pose({ ...actor, y: floorAt(actor.x, actor.z) }, time + i, false, reduced);
       });
       for (const [id, group] of props) group.rotation.z = mischief.has(id) && !invited.has(id) ? 1.17 : 0;
+      for (const [id, pile] of upstairsProps) {
+        const messy = mischief.has(id) && !state.houseDone.has(id);
+        pile.neat.visible = !messy;
+        pile.mess.visible = messy;
+      }
       for (const [id, group] of baubles) group.visible = !collected.has(id);
       cheeseWedge.visible = !cheeseSaved || finished;
       cover.visible = cheeseSaved && !finished;
 
       const dx = Math.sin(yaw), dz = Math.cos(yaw);
       let distance = .36;
-      const boom = inside ? 3.3 : 4.15;
+      const chaseView = state.runnerMode && !inside ? 1 : 0;
+      runnerBlend = reduced ? chaseView : THREE.MathUtils.lerp(runnerBlend, chaseView, Math.min(1, dt * 5.4));
+      const boom = inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * 2.95;
       while (distance < boom && walkable(player.x + dx * (distance + .24), player.z + dz * (distance + .24), .13, player.y + 1.2)) distance += .24;
       const x = player.x + dx * distance, z = player.z + dz * distance;
-      const altitude = Math.max(floorAt(x, z) + 1.54, player.y + (inside ? 1.69 : 1.86) + pitch * distance);
+      let altitude = Math.max(floorAt(x, z) + 1.54, player.y + (inside ? 1.56 : 1.86) +
+        pitch * distance + runnerBlend * 2.60);
+      if (inside && !upper && hasUpperFloor(inside, x, z)) {
+        altitude = Math.min(altitude, cottageFloor(inside) + wallHeight - .31);
+      }
       const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
       camera.position.lerp(projection.set(x, altitude, z), blend);
-      camera.lookAt(player.x - dx * 1.6, player.y + .89 - pitch * .72, player.z - dz * 1.6);
+      const ahead = 1.6 + runnerBlend * 1.35;
+      camera.lookAt(player.x - dx * ahead, player.y + .89 - pitch * .72 - runnerBlend * .54, player.z - dz * ahead);
       camera.updateMatrixWorld();
       cameraReady = true;
       snow(reduced ? 0 : dt, time);
@@ -263,6 +304,7 @@ export async function createWorld(host, season = christmas) {
       let closest = Infinity;
       let selected;
       for (const [id, model, height, radius] of [['lila', lila, .83, .48], ['tiger', tiger, .52, .35]]) {
+        if (!model.root.visible) continue;
         const { position } = model.root;
         hitBall.center.set(position.x, position.y + height, position.z);
         hitBall.radius = radius;
@@ -303,7 +345,7 @@ export async function createWorld(host, season = christmas) {
       renderer.render(portraitScene, portraitCamera);
     },
     project(point, height = 1.66) {
-      projection.set(point.x, floorAt(point.x, point.z) + height, point.z).project(camera);
+      projection.set(point.x, (point.y ?? floorAt(point.x, point.z)) + height, point.z).project(camera);
       if (projection.z < -1 || projection.z > 1 || Math.abs(projection.x) > .91 || Math.abs(projection.y) > .88) return null;
       return { x: (1 + projection.x) * 50, y: (1 - projection.y) * 50 };
     }
@@ -481,4 +523,85 @@ function portraitLighting() {
   rim.position.set(.9, 3, 3);
   scene.add(key, fill, rim);
   return scene;
+}
+
+function makeMischiefProp(scene, task) {
+  const stand = at(scene, task.x - .72, task.z + .42);
+  stand.position.y = task.y;
+  const neat = new THREE.Group(), mess = new THREE.Group();
+  stand.add(neat, mess);
+  mess.visible = false;
+  const thread = task.decoration === 'ribbon' ? '#c24d53' : '#b78b61';
+  if (task.decoration === 'cushions') {
+    const cushions = ['#ac705d', '#c9a87f', '#697d74'];
+    for (let i = 0; i < cushions.length; i++) {
+      const pillow = shape(neat, sphere, cushions[i], 0, .12 + .136 * i, 0, .36 - .025 * i, .112, .275);
+      pillow.rotation.y = .21 * i;
+      const scattered = shape(mess, sphere, cushions[i], .83 * Math.cos(i * 2.12), .128, .68 * Math.sin(i * 2.12), .36, .111, .276);
+      scattered.rotation.y = i * 1.16;
+    }
+  } else {
+    const basket = task.decoration === 'yarn' ? '#967253' : '#4b685f';
+    for (const group of [neat, mess]) {
+      const container = shape(group, task.decoration === 'yarn' ? trunk : box, basket, 0, .17, 0, .51, .34, .49);
+      if (group === mess) container.rotation.z = -.57;
+    }
+    for (let i = 0; i < 3; i++) {
+      const radius = .13 + .018 * i;
+      const yarn = shape(neat, sphere, [thread,'#c3aa7d','#776953'][i], (i - 1) * .145, .34 + i * .04, (i % 2) * .16 - .08, radius, radius, radius);
+      yarn.rotation.z = .41 * i;
+    }
+    const trail = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-.19,.14,.02), new THREE.Vector3(-.48,.043,.18),
+      new THREE.Vector3(-.88,.047,.18), new THREE.Vector3(-.71,.043,.55),
+      new THREE.Vector3(-.10,.035,.44), new THREE.Vector3(.36,.041,.77),
+      new THREE.Vector3(.74,.043,.43), new THREE.Vector3(.73,.033,.07)
+    ]);
+    shape(mess, new THREE.TubeGeometry(trail, 27, task.decoration === 'ribbon' ? .037 : .019, 7), thread, 0, 0, 0, 1, 1, 1);
+    shape(mess, sphere, thread, .73, .129, .07, .129, .129, .129);
+  }
+  stand.traverse(child => { child.castShadow = false; });
+  return { neat, mess };
+}
+
+function makeSnowbank(scene, bank) {
+  const group = at(scene, bank.x, bank.z);
+  for (const [i, [x, y, z, sx, sy, sz]] of [
+    [0,.12,0,1.68,.58,1.26], [-.54,.25,.15,1.06,.56,.91], [.57,.37,-.14,.97,.69,1.00],
+    [.41,.52,-.25,.90,.56,.81], [-.24,.41,-.19,1.02,.66,.92], [.03,.35,.58,1.21,.44,.72]
+  ].entries()) {
+    const lump = shape(group, sphere, ['#becfdf','#c6d7e6','#d5e2ec'][i % 3], x, y, z, sx, sy, sz);
+    lump.castShadow = false;
+  }
+  return group;
+}
+
+function makePawTrail(scene) {
+  const root = new THREE.Group();
+  scene.add(root);
+  root.visible = false;
+  const geo = new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2);
+  const ink = new THREE.MeshBasicMaterial({ color: '#768da9', transparent: true, opacity: .67, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  const stamps = Array.from({ length: 10 }, () => {
+    const stamp = new THREE.Group();
+    root.add(stamp);
+    for (const [x, z, sx, sz] of [[0,.025,.074,.063], [-.074,-.045,.024,.030], [-.023,-.085,.025,.030], [.029,-.083,.024,.029], [.078,-.044,.024,.027]]) {
+      const pad = new THREE.Mesh(geo, ink);
+      pad.position.set(x,0,z);
+      pad.scale.set(sx,1,sz);
+      stamp.add(pad);
+    }
+    return stamp;
+  });
+  return { root, place({ bank, from }) {
+    const length = Math.hypot(from.x - bank.x, from.z - bank.z) || 1;
+    const dx = (from.x - bank.x) / length, dz = (from.z - bank.z) / length;
+    stamps.forEach((stamp, i) => {
+      const radius = 1.38 + i * .25;
+      const side = (i % 2 ? 1 : -1) * (.106 + i * .009);
+      const x = bank.x + dx * radius + dz * side, z = bank.z + dz * radius - dx * side;
+      stamp.position.set(x, floorAt(x,z) + .019, z);
+      stamp.rotation.y = Math.atan2(dx,dz);
+    });
+  } };
 }

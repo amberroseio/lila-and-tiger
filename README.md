@@ -1,6 +1,6 @@
 # Lila & Tiger
 
-A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shrewsbury, England. Play as Lila with her kitten Tiger beside her. Visit Mango, Lil, and Scrappy, Tiger’s siblings, inside their cottages. Chase a mouse along the paths in Snowdrop’s Garden, pick up the missing ornaments, and shoo the mice from the yard. The village map marks Home and the garden. When Marley calls, get both cats home and keep Tiger away from the Christmas cheese.
+A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shrewsbury, England. Play as Lila with her kitten Tiger beside her. Visit Mango, Lil, and Scrappy, Tiger’s siblings, inside their cottages. Chase a mouse along the paths in Snowdrop’s Garden, pick up the missing ornaments, and shoo the mice from the yard. The village map marks Home, where Marley is hosting Christmas supper, as well as the garden and optional tasks. Every cottage has a furnished upstairs. Follow a snowbank trail to dig Tiger out, or groom him to distract him and build their bond. Dog and mouse chases switch to a higher camera and give Lila a sprint. When Marley calls, get both cats home and keep Tiger away from the Christmas cheese.
 
 [Play on GitHub Pages](https://amberroseio.github.io/lila-and-tiger/)
 

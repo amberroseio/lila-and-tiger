@@ -57,3 +57,21 @@
 @media(pointer:coarse) and (max-width:660px){.touch-actions{bottom:103px}.touch-actions button{width:52px;height:48px}.footer-actions .text-button{white-space:nowrap}}
 @media(pointer:coarse) and (max-height:500px){.mini{top:13px;bottom:auto}.touch-actions{bottom:20px}}
 @media(max-width:420px){.control-strip>span:nth-child(4){display:none}}
+.journal-card .landmark{margin-top:7px}
+.runner-mode #chase{border-color:#cda773;background:#282137f2;font-size:13px;letter-spacing:.04em}
+.route-hint{top:64px;min-height:39px;gap:8px;padding:3px 11px 3px 5px;border:1px solid #e6bd77b5;color:#fff4df;background:#17222bf0;font:700 11px var(--sans);box-shadow:0 3px 12px #1a202b75}
+.route-hint i{width:29px;height:29px;display:grid;place-items:center;border-radius:50%;background:#f5cc88;color:#263238;font:900 22px/.98 system-ui}
+.waypoint-point{width:0;height:0;border-top:16px solid #ffda91;border-left:11px solid transparent;border-right:11px solid transparent;filter:drop-shadow(0 2px 2px #27322e);margin-bottom:3px}
+.chase{top:114px}
+.chase + .toast{top:163px}
+@media(min-width:661px){.chase + .toast{top:25px}}
+.groom-action{bottom:78px;background:#243a3cd9;border-color:#c4b484;color:#fff0d0}
+.groom-action:hover{background:#425450}
+.map-key{margin:10px 0;padding:0;display:flex;flex-wrap:wrap;list-style:none;gap:7px 16px;font-size:11px;color:#e1ddca}
+.map-key li{display:flex;gap:6px;align-items:center;margin:0}
+.map-key i{font-style:normal;color:#e7b878}
+.map-key .home{color:#f4ba73}.map-key .active{color:#fff1a2}.map-key .player{color:#fff6e7}
+@media(pointer:coarse) and (max-width:660px){
+  .groom-action{bottom:161px}
+  .route-hint{font-size:10px;max-width:90%;white-space:normal}
+}

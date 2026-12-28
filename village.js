@@ -14,6 +14,8 @@ export const cottages = [
 
 export const doorwayWidth = 2.65;
 export const wallHeight = 3.8;
+export const upperWallHeight = 3.25;
+export const stairStepAllowance = .53;
 export const wallDepth = .34;
 export const doorwayHeight = 2.85;
 
@@ -47,9 +49,60 @@ export function cottageFurniture(c) {
   return [
     { id: 'fireplace', x: 0, z: -c.d / 2 + .60, w: 2.8, d: 1.10 },
     { id: 'bench', x: -c.w / 2 + 1.02, z: -.4, w: 1.30, d: 3.20, top: .875 },
-    { id: 'table', x: c.w / 2 - 2.48, z: -.70, w: 2.36, d: 2.06, top: 1.20 },
+    { id: 'table', x: c.w / 2 - 3.37, z: -.70, w: 2.36, d: 2.06, top: 1.20 },
     { id: 'cabinet', x: c.w / 2 - 1.86, z: -c.d / 2 + .72, w: 2.14, d: .94 }
   ];
+}
+
+export function cottageStairs(c) {
+  const x = c.w / 2 - 1.17;
+  const w = 1.87;
+  return { x, w, left: x - w / 2, right: x + w / 2, top: -2.08, bottom: c.d / 2 - 1.15 };
+}
+
+export function upperFloorPanels(c) {
+  const stair = cottageStairs(c);
+  const left = -c.w / 2, right = c.w / 2, back = -c.d / 2, front = c.d / 2;
+  return [
+    { x: (left + stair.left) / 2, z: 0, w: stair.left - left, d: c.d },
+    { x: (stair.right + right) / 2, z: 0, w: right - stair.right, d: c.d },
+    { x: stair.x, z: (back + stair.top) / 2, w: stair.w, d: stair.top - back },
+    { x: stair.x, z: (stair.bottom + front) / 2, w: stair.w, d: front - stair.bottom }
+  ];
+}
+
+export function upperFurniture(c) {
+  return [
+    { id: 'bed', x: -c.w / 2 + 1.67, z: -c.d / 2 + 1.60, w: 2.15, d: 2.65, top: .73 },
+    { id: 'wardrobe', x: .04, z: -c.d / 2 + .64, w: 1.63, d: .94 },
+    { id: 'chest', x: -c.w / 2 + 1.13, z: c.d / 2 - 1.25, w: 1.75, d: .97, top: .76 },
+    { id: 'seat', x: .62, z: c.d / 2 - .72, w: 1.90, d: .89, top: .70 }
+  ];
+}
+
+function stairsHeight(stair, z) {
+  return wallHeight * Math.max(0, Math.min(1, (stair.bottom - z) / (stair.bottom - stair.top)));
+}
+
+function insideBox(box, x, z, margin = 0) {
+  return Math.abs(x - box.x) <= box.w / 2 + margin && Math.abs(z - box.z) <= box.d / 2 + margin;
+}
+
+export function upstairs(c, y) {
+  return Boolean(c && y >= cottageFloor(c) + wallHeight - .062);
+}
+
+export function onStairway(c, x, z) {
+  if (!c) return false;
+  const local = cottageSpace(c, x, z), stair = cottageStairs(c);
+  return Math.abs(local.x - stair.x) <= stair.w / 2 &&
+    local.z >= stair.top && local.z <= stair.bottom;
+}
+
+export function hasUpperFloor(c, x, z) {
+  const local = cottageSpace(c, x, z), stair = cottageStairs(c);
+  return Math.abs(local.x) <= c.w / 2 && Math.abs(local.z) <= c.d / 2 &&
+    (Math.abs(local.x - stair.x) > stair.w / 2 || local.z <= stair.top || local.z >= stair.bottom);
 }
 
 function sibling(cottageId, details) {
@@ -71,6 +124,24 @@ export const places = [
     note: 'Tiger’s sibling Scrappy is ready to come over for supper.',
     task: 'Ask Scrappy to fix the lights', tempting: 'Tiger is after Scrappy’s unplugged light cord!',
     mishap: 'Tiger got to the cord. Scrappy can swap it out.', color: '#ffc270' })
+];
+
+function upstairsTask(id, cottageId, name, decoration, task, tempting, mishap, praise) {
+  const cottage = cottages.find(c => c.id === cottageId);
+  return {
+    id, cottage, name, decoration, task, tempting, mishap, praise,
+    ...cottagePoint(cottage, -1.24, .52),
+    y: cottageFloor(cottage) + wallHeight
+  };
+}
+
+export const houseTasks = [
+  upstairsTask('mango-yarn', 'mango', 'Mango’s yarn', 'yarn', 'Wind up the yarn',
+    'Tiger is after Mango’s yarn!', 'Tiger unrolled yarn across the upstairs rug.', 'The yarn is back in Mango’s basket.'),
+  upstairsTask('lil-ribbon', 'lil', 'Lil’s ribbon', 'ribbon', 'Roll up the ribbon',
+    'Tiger is pulling on Lil’s ribbon!', 'Tiger dragged the ribbon out of the gift box.', 'Lil’s ribbon is rolled up and ready to use.'),
+  upstairsTask('scrappy-cushions', 'scrappy', 'Scrappy’s cushions', 'cushions', 'Stack the cushions',
+    'Tiger is pouncing on Scrappy’s cushions!', 'Tiger sent the upstairs cushions flying.', 'The cushions are back in their pile.')
 ];
 
 export const roads = [
@@ -129,31 +200,59 @@ export const gardenRoute = [[-1, -17.5], [-5.2, -18.3], [-8.2, -22.4], [-7.8, -2
 export const gardenMouse = { id: 'garden-mouse', name: 'Garden mouse', ...gardenRoute[0] };
 export const cheese = { id: 'cheese', name: 'Christmas cheese', x: 2.6, z: 27.5 };
 
-const solids = cottages.map(cottage => ({ cottage, boxes: [...cottageWalls(cottage), ...cottageFurniture(cottage)] }));
+const solids = cottages.map(cottage => {
+  const stair = cottageStairs(cottage);
+  return {
+    cottage, stair, floor: cottageFloor(cottage), ground: cottageFurniture(cottage),
+    walls: cottageWalls(cottage), upper: upperFurniture(cottage),
+    upperDoor: { x: 0, z: cottage.d / 2, w: doorwayWidth, d: wallDepth },
+    rails: [
+      { x: stair.left - .065, z: (stair.top + stair.bottom) / 2, w: .14, d: stair.bottom - stair.top },
+      { x: stair.x, z: stair.bottom + .064, w: stair.w, d: .14 }
+    ]
+  };
+});
 
-export function landingHeightAt(x, z, altitude = Infinity) {
+export function landingHeightAt(x, z, altitude = Infinity, stairStep = 0) {
   let ground = floorAt(x, z);
   const area = solids.find(({ cottage }) => (
-    Math.abs(x - cottage.x) < cottage.w / 2 && Math.abs(z - cottage.z) < cottage.d / 2
+    Math.abs(x - cottage.x) <= cottage.w / 2 && Math.abs(z - cottage.z) <= cottage.d / 2
   ));
   if (!area) return ground;
-  const local = cottageSpace(area.cottage, x, z);
-  for (const box of area.boxes) {
-    if (!box.top) continue;
-    const top = cottageFloor(area.cottage) + box.top;
-    if (top <= altitude + .055 && Math.abs(local.x - box.x) <= box.w / 2 + .008 &&
-      Math.abs(local.z - box.z) <= box.d / 2 + .008) ground = Math.max(ground, top);
+  const { cottage, stair, floor } = area;
+  const local = cottageSpace(cottage, x, z);
+  const deck = floor + wallHeight;
+  if (deck <= altitude + stairStep + .055 && hasUpperFloor(cottage, x, z)) ground = deck;
+  if (onStairway(cottage, x, z)) {
+    const tread = floor + stairsHeight(stair, local.z);
+    if (tread <= altitude + stairStep + .055) ground = Math.max(ground, tread);
+  }
+  for (const [boxes, base] of [[area.ground, floor], [area.upper, deck]]) {
+    for (const box of boxes) {
+      if (!box.top) continue;
+      const top = base + box.top;
+      if (top <= altitude + .055 && insideBox(box, local.x, local.z, .008)) ground = Math.max(ground, top);
+    }
   }
   return ground;
 }
 
 export function walkable(x, z, padding = .34, altitude = -Infinity) {
   if (Math.abs(x) >= edge || Math.abs(z) >= edge || Math.hypot(x + 8, z - 12) <= .8 + padding) return false;
-  for (const { cottage, boxes } of solids) {
+  for (const area of solids) {
+    const { cottage, stair, floor } = area;
     if (Math.abs(x - cottage.x) > cottage.w / 2 + 1 || Math.abs(z - cottage.z) > cottage.d / 2 + 1) continue;
-    const local = cottageSpace(cottage, x, z);
-    if (boxes.some(box => (!box.top || altitude < cottageFloor(cottage) + box.top - .035) &&
-      Math.abs(local.x - box.x) < box.w / 2 + padding && Math.abs(local.z - box.z) < box.d / 2 + padding)) return false;
+    const { x: lx, z: lz } = cottageSpace(cottage, x, z);
+    if (area.walls.some(box => insideBox(box, lx, lz, padding))) return false;
+    const relative = altitude - floor;
+    if (relative > wallHeight - .29 && insideBox(area.upperDoor, lx, lz, padding)) return false;
+    if (relative >= wallHeight - .095 && relative < wallHeight + 1.02 &&
+      area.rails.some(box => insideBox(box, lx, lz, padding))) return false;
+    const withinStairs = Math.abs(lx - stair.x) <= stair.w / 2 + padding && lz >= stair.top - padding && lz <= stair.bottom;
+    if (withinStairs && stairsHeight(stair, lz) > Math.max(0, relative) + stairStepAllowance) return false;
+    const furniture = relative >= wallHeight - .065 ? area.upper : area.ground;
+    const height = relative >= wallHeight - .065 ? relative - wallHeight : relative;
+    if (furniture.some(box => (!box.top || height < box.top - .035) && insideBox(box, lx, lz, padding))) return false;
   }
   return true;
 }
@@ -165,4 +264,10 @@ export const mice = [
 export const dogs = [
   { x: -35, z: -4 },
   { x: 35, z: 10 }
+];
+
+export const snowbanks = [
+  { id: 'west-snow', name: 'Snowbank by Mango’s lane', x: -12.9, z: 17 },
+  { id: 'garden-snow', name: 'Snowbank by the garden', x: 5.8, z: -9.7 },
+  { id: 'east-snow', name: 'Snowbank by the lanterns', x: 11.7, z: 21.4 }
 ];
