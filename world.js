@@ -1,10 +1,10 @@
 import * as THREE from './vendor/three.module.min.js';
-import { makeCat, shape } from './cats.js?v=8';
+import { makeCat, shape } from './cats.js?v=10';
 import { loadCatPortraits } from './cat-portraits.js?v=8';
-import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, walkable } from './village.js?v=7';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, frozenLake, lakeEdge, gardenLog, walkable } from './village.js?v=10';
 import { noise } from './noise.js';
-import { makeCottage, animateHearths } from './cottages.js?v=8';
-import { plantEvergreens } from './evergreens.js?v=8';
+import { makeCottage, animateHearths } from './cottages.js?v=10';
+import { plantEvergreens } from './evergreens.js?v=10';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -125,6 +125,7 @@ export async function createWorld(host, season = christmas) {
   moon.shadow.bias = -.00019;
   scene.add(moon);
   makeGround(scene, season, lowPower);
+  makeFrozenLake(scene, lowPower);
   const buildings = cottages.map(c => {
     const { interior } = makeCottage(scene, c);
     const door = cottagePoint(c, 0, c.d / 2);
@@ -139,7 +140,7 @@ export async function createWorld(host, season = christmas) {
   scene.add(roomLight, hearthLight);
   plantEvergreens(scene, mobile || lowPower, lowPower);
   gardenDetails(scene);
-  for (const [x, z] of [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [5, 13], [16, 12]]) {
+  for (const [x, z] of [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [4, 15.6], [16, 12]]) {
     const post = at(scene, x, z);
     shape(post, box, '#5b4850', 0, .7, 0, .12, 1.4, .12);
     lantern(post, 0, 1.45, 0, 1.18);
@@ -204,6 +205,7 @@ export async function createWorld(host, season = christmas) {
   const cover = shape(table, sphere, '#67566d', 0, .90, 0, .36, .23, .36);
   cover.castShadow = cheeseWedge.castShadow = false;
   const snow = winterParticles(scene, season.snowfall, lowPower);
+  const canopySnow = makeCanopySnow(scene, lowPower);
   const projection = new THREE.Vector3();
   const picking = new THREE.Raycaster();
   const clickPoint = new THREE.Vector2();
@@ -345,21 +347,22 @@ export async function createWorld(host, season = christmas) {
       let distance = .36;
       const chaseView = state.runnerMode && !inside ? 1 : 0;
       runnerBlend = reduced ? chaseView : THREE.MathUtils.lerp(runnerBlend, chaseView, Math.min(1, dt * 5.4));
-      const boom = inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * 2.95;
+      const boom = inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * .98;
       while (distance < boom && walkable(player.x + dx * (distance + .24), player.z + dz * (distance + .24), .13, player.y + 1.2)) distance += .24;
       const x = player.x + dx * distance, z = player.z + dz * distance;
       let altitude = Math.max(floorAt(x, z) + 1.54, player.y + (inside ? 1.56 : 1.86) +
-        pitch * distance + runnerBlend * 2.60);
+        pitch * distance + runnerBlend * 1.06);
       if (inside && !upper && hasUpperFloor(inside, x, z)) {
         altitude = Math.min(altitude, cottageFloor(inside) + wallHeight - .31);
       }
       const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
       camera.position.lerp(projection.set(x, altitude, z), blend);
-      const ahead = 1.6 + runnerBlend * 1.35;
-      camera.lookAt(player.x - dx * ahead, player.y + .89 - pitch * .72 - runnerBlend * .54, player.z - dz * ahead);
+      const ahead = 1.6 + runnerBlend * 2.28;
+      camera.lookAt(player.x - dx * ahead, player.y + .89 - pitch * .72 + runnerBlend * .22, player.z - dz * ahead);
       camera.updateMatrixWorld();
       cameraReady = true;
       snow(reduced ? 0 : dt, time);
+      canopySnow(state.treeSnow, time, reduced);
       renderer.render(scene, camera);
     },
     pickCat(x, y) {
@@ -533,6 +536,15 @@ function twilight(scene, season) {
 }
 
 function gardenDetails(scene) {
+  const { x, z, yaw, halfLength, radius } = gardenLog;
+  const log = at(scene, x, z);
+  log.rotation.y = yaw;
+  const cutWood = new THREE.CylinderGeometry(1, 1, 1, 12);
+  shape(log, cutWood, '#74503b', 0, radius, 0, radius, halfLength * 2, radius).rotation.x = Math.PI / 2;
+  shape(log, sphere, '#e1eff6', 0, radius * 1.64, 0, radius * .89, .15, halfLength * .94);
+  for (const side of [-1, 1]) {
+    shape(log, cutWood, '#bd9368', 0, radius, side * halfLength, radius * .78, .022, radius * .78).rotation.x = Math.PI / 2;
+  }
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1), new THREE.MeshStandardMaterial({ roughness: .98 }), 134);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
@@ -591,13 +603,30 @@ function portraitLighting() {
 }
 
 function makeMischiefProp(scene, task) {
-  const stand = at(scene, task.x - .72, task.z + .42);
+  const ribbon = task.decoration === 'ribbon';
+  const stand = at(scene, ribbon ? task.x : task.x - .72, ribbon ? task.z : task.z + .42);
   stand.position.y = task.y;
   const neat = new THREE.Group(), mess = new THREE.Group();
   stand.add(neat, mess);
   mess.visible = false;
-  const thread = task.decoration === 'ribbon' ? '#c24d53' : '#b78b61';
-  if (task.decoration === 'cushions') {
+  const thread = '#b78b61';
+  if (ribbon) {
+    const roll = new THREE.TorusGeometry(.23, .083, 8, 20);
+    const strip = new THREE.BoxGeometry();
+    for (const group of [neat, mess]) {
+      const sheet = shape(group, strip, '#e3c6a3', 0, .035, 0, .92, .034, .65);
+      sheet.rotation.y = -.18;
+      const coil = shape(group, roll, '#c12441', -.10, .158, .02, 1, 1, 1);
+      coil.rotation.x = Math.PI / 2;
+      const tail = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(.07,.115,.07), new THREE.Vector3(.28,.091,.19),
+        new THREE.Vector3(.47,.078,.03), new THREE.Vector3(.74,.078,.31),
+        new THREE.Vector3(.91,.066,.42)
+      ]);
+      const length = group === mess ? 1 : .60;
+      shape(group, new THREE.TubeGeometry(tail, 16, .046, 5), '#ef4f5b', 0, 0, 0, length, 1, length);
+    }
+  } else if (task.decoration === 'cushions') {
     const cushions = ['#ac705d', '#c9a87f', '#697d74'];
     for (let i = 0; i < cushions.length; i++) {
       const pillow = shape(neat, sphere, cushions[i], 0, .12 + .136 * i, 0, .36 - .025 * i, .112, .275);
@@ -622,7 +651,7 @@ function makeMischiefProp(scene, task) {
       new THREE.Vector3(-.10,.035,.44), new THREE.Vector3(.36,.041,.77),
       new THREE.Vector3(.74,.043,.43), new THREE.Vector3(.73,.033,.07)
     ]);
-    shape(mess, new THREE.TubeGeometry(trail, 27, task.decoration === 'ribbon' ? .037 : .019, 7), thread, 0, 0, 0, 1, 1, 1);
+    shape(mess, new THREE.TubeGeometry(trail, 27, .019, 7), thread, 0, 0, 0, 1, 1, 1);
     shape(mess, sphere, thread, .73, .129, .07, .129, .129, .129);
   }
   stand.traverse(child => { child.castShadow = false; });
@@ -705,4 +734,114 @@ function makeErrandProp(scene, task) {
   });
   groups[1].visible = false;
   return { start: groups[0], end: groups[1], pickupHouse: task.pickup.cottage, deliveryHouse: task.delivery.cottage };
+}
+
+function makeFrozenLake(scene, lowPower) {
+  const lake = frozenLake;
+  const size = lowPower ? 256 : 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(size / 512, size / 512);
+  const ice = ctx.createLinearGradient(20, 480, 490, 25);
+  ice.addColorStop(0, '#6b98ba');
+  ice.addColorStop(.48, '#c6e6ef');
+  ice.addColorStop(.71, '#82aec5');
+  ice.addColorStop(1, '#a8c5d9');
+  ctx.fillStyle = ice;
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 65; i++) {
+    const x = noise(i, 12) * 512, y = noise(i, 18) * 512, size = 30 + noise(i, 23) * 75;
+    const frost = ctx.createRadialGradient(x, y, 0, x, y, size);
+    frost.addColorStop(0, i % 3 ? '#e1f1f251' : '#437fa53c');
+    frost.addColorStop(1, '#ffffff00');
+    ctx.fillStyle = frost;
+    ctx.fillRect(x - size, y - size, size * 2, size * 2);
+  }
+  for (let i = 0; i < 18; i++) {
+    let x = 32 + noise(i, 31) * 448, y = 22 + noise(i, 37) * 468;
+    const angle = noise(i, 49) * Math.PI * 2;
+    ctx.strokeStyle = i % 2 ? '#e4f6fb98' : '#47758d70';
+    ctx.lineWidth = i % 2 ? 1.13 : .96;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let step = 0; step < 7; step++) {
+      const bend = angle + (noise(i, step * 2 + 8) - .5) * 1.35;
+      x += Math.cos(bend) * (11 + noise(step, i + 50) * 14);
+      y += Math.sin(bend) * (11 + noise(step, i + 50) * 14);
+      ctx.lineTo(x, y);
+      if (step === 2 || step === 5) {
+        ctx.lineTo(x + Math.cos(bend + 1.1) * 17, y + Math.sin(bend + 1.1) * 17);
+        ctx.moveTo(x, y);
+      }
+    }
+    ctx.stroke();
+  }
+
+  // One textured mesh, including the rim, keeps the lake inexpensive on tablets.
+  const segments = 96;
+  const points = [lake.x, lake.y + .052, lake.z], uvs = [.5,.5], indices = [];
+  const colors = [1, 1, 1];
+  const rim = new THREE.Color('#d2edf5');
+  for (const ring of [.90, 1]) {
+    for (let i = 0; i < segments; i++) {
+      const edge = lakeEdge(i * 2 * Math.PI / segments);
+      const dx = (edge.x - lake.x) * ring, dz = (edge.z - lake.z) * ring;
+      points.push(lake.x + dx, lake.y + (ring === 1 ? .027 : .050), lake.z + dz);
+      uvs.push(.5 + dx / (lake.rx * 2.23), .5 - dz / (lake.rz * 2.23));
+      colors.push(...(ring === 1 ? [rim.r, rim.g, rim.b] : [1, 1, 1]));
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    const a = 1 + i, b = 1 + (i + 1) % segments;
+    indices.push(0, b, a, a, b, a + segments, b, b + segments, a + segments);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = lowPower ? 2 : 4;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    map: texture, vertexColors: true, roughness: .36, metalness: .09
+  }));
+  mesh.receiveShadow = !lowPower;
+  scene.add(mesh);
+}
+
+function makeCanopySnow(scene, lowPower) {
+  const count = lowPower ? 28 : 58;
+  const points = new Float32Array(count * 3);
+  const attribute = new THREE.BufferAttribute(points, 3).setUsage(THREE.DynamicDrawUsage);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', attribute);
+  const material = new THREE.PointsMaterial({ color: '#e8f3fc', size: .115, transparent: true, depthWrite: false });
+  const cloud = new THREE.Points(geometry, material);
+  cloud.frustumCulled = false;
+  cloud.visible = false;
+  scene.add(cloud);
+  return (burst, now, reduced) => {
+    const age = burst ? now - burst.start : Infinity;
+    cloud.visible = age >= 0 && age < 1.65;
+    if (!cloud.visible) return;
+    const { x, z, height } = burst.tree;
+    const floor = floorAt(x, z);
+    const length = reduced ? Math.ceil(count / 2) : count;
+    geometry.setDrawRange(0, length);
+    material.opacity = 1 - Math.max(0, age - 1.05) / .60;
+    for (let i = 0; i < length; i++) {
+      const angle = noise(i, 72) * Math.PI * 2;
+      const radius = .35 + noise(i, 45) * Math.min(1.3, height * .19);
+      const spread = radius + age * (.15 + noise(i, 51) * .70);
+      const drop = Math.max(0, age - noise(i, 84) * .26);
+      points[i * 3] = x + Math.cos(angle) * spread;
+      points[i * 3 + 1] = floor + Math.max(.075, height * (.34 + noise(i, 58) * .36) - drop * (1.35 + drop * 2.8));
+      points[i * 3 + 2] = z + Math.sin(angle) * spread;
+    }
+    attribute.needsUpdate = true;
+  };
 }

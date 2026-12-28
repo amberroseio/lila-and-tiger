@@ -12,6 +12,36 @@ export const cottages = [
   { id: 'east', name: 'Garden Cottage', x: 20, z: 25, w: 12, d: 10, wall: '#c39c89', trim: '#5b3b38', roof: '#3f4d5a', turn: Math.PI, furnishing: '#806556' }
 ];
 
+export const frozenLake = { id: 'frozen-lake', name: 'Frozen Lake', x: 1.5, z: 7, rx: 8.45, rz: 7.45, y: .88 };
+export const villageFirs = [
+  [-8, 12, 8.1], [-12, -13, 6.4], [-10, -18, 6], [-12, -23, 7.1], [-12, -34, 6.1],
+  [7, -37, 7.8], [13.6, -33, 6.7], [16.4, -27, 6.3], [16, -20, 7.4], [11, -12.1, 5.6],
+  [-13, 12, 5.2], [-15, 14, 7.6], [7, 14, 5.2], [10, 15.8, 6.9], [-11, 35, 7.3],
+  [8.8, 35.2, 5.7], [33.5, 20, 8.6], [-33, 17, 7.6], [-34, -15, 6.1], [32.5, -25, 7.4]
+].map(([x, z, height]) => ({ x, z, height }));
+
+function shoreline(angle) {
+  return 1 + .055 * Math.cos(angle * 3 + .9) + .038 * Math.sin(angle * 5);
+}
+
+export function lakeEdge(angle) {
+  const radius = shoreline(angle);
+  return {
+    x: frozenLake.x + Math.cos(angle) * frozenLake.rx * radius,
+    z: frozenLake.z + Math.sin(angle) * frozenLake.rz * radius
+  };
+}
+
+function lakeDistance(x, z) {
+  const dx = (x - frozenLake.x) / frozenLake.rx, dz = (z - frozenLake.z) / frozenLake.rz;
+  const distance = Math.hypot(dx, dz);
+  return distance > 1.35 ? distance : distance / shoreline(Math.atan2(dz, dx));
+}
+
+export function isLakeIce(x, z) {
+  return lakeDistance(x, z) <= 1;
+}
+
 export const doorwayWidth = 2.65;
 export const wallHeight = 3.8;
 export const upperWallHeight = 3.25;
@@ -145,8 +175,8 @@ export const houseTasks = [
 ];
 
 export const roads = [
-  [[0, 29], [0, 22], [-5, 12], [-9, 2], [0, -9], [-1, -15], [-6, -20], [-8, -25], [-5, -30], [4, -34], [11, -30], [13, -24], [10, -18], [5, -14]],
-  [[-30, 3], [-23, 1], [-23, -2], [-23, 1], [-9, 2], [5, 3], [13, 0], [24, -6], [24, -10], [33, -7]],
+  [[0, 29], [0, 22], [-6, 13], [-9, 8], [-8, 1], [0, -9], [-1, -15], [-6, -20], [-8, -25], [-5, -30], [4, -34], [11, -30], [13, -24], [10, -18], [5, -14]],
+  [[-30, 3], [-23, 1], [-23, -2], [-23, 1], [-8, 1], [-3, -.9], [5, -1.9], [13, 0], [24, -6], [24, -10], [33, -7]],
   [[-28, 22], [-19, 23], [-15, 20], [0, 22], [12, 17], [20, 20], [21, 12], [24, -6]],
   [[-35, -13], [-25, -17], [-25, -23.5], [-25, -17], [0, -11], [17, -21], [23, -28.5]]
 ];
@@ -167,6 +197,11 @@ export function cottageFloor(c) {
 
 export function floorAt(x, z) {
   const terrain = terrainAt(x, z);
+  const radius = lakeDistance(x, z);
+  if (radius < 1.29) {
+    const t = Math.max(0, (radius - 1.035) / .255);
+    return frozenLake.y + (terrain - frozenLake.y) * t * t * (3 - 2 * t);
+  }
   for (const c of cottages) {
     const margin = Math.max(Math.abs(x - c.x) - c.w / 2, Math.abs(z - c.z) - c.d / 2);
     if (margin > 2) continue;
@@ -198,6 +233,19 @@ export const gardenRoute = [[-1, -17.5], [-5.2, -18.3], [-8.2, -22.4], [-7.8, -2
   [7.4, -33.3], [11.5, -28.8], [12.6, -23.8], [9.7, -19.6], [5.3, -16.4], [1.4, -18.5]]
   .map(([x, z]) => ({ x, z }));
 export const gardenMouse = { id: 'garden-mouse', name: 'Garden mouse', ...gardenRoute[0] };
+// A low branch across the first stretch of the mouse trail.
+export const gardenLog = { x: -3.35, z: -17.95, yaw: -.20, halfLength: 1.45, radius: .29 };
+
+export function blocksGardenLog(x, z, height) {
+  const log = gardenLog;
+  if (Math.abs(x - log.x) > 2 || Math.abs(z - log.z) > 2 ||
+      height >= floorAt(log.x, log.z) + log.radius * 2) return false;
+  const dx = x - log.x, dz = z - log.z;
+  const sin = Math.sin(log.yaw), cos = Math.cos(log.yaw);
+  return Math.abs(dx * sin + dz * cos) < log.halfLength + .26 &&
+    Math.abs(dx * cos - dz * sin) < log.radius + .27;
+}
+
 export const cheese = { id: 'cheese', name: 'Christmas cheese', x: 2.6, z: 27.5 };
 
 const solids = cottages.map(cottage => {

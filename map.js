@@ -1,4 +1,4 @@
-import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget } from './village.js?v=7';
+import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge } from './village.js?v=10';
 
 const backgrounds = new Map();
 function frame(canvas) {
@@ -46,6 +46,17 @@ function backdrop(canvas) {
   ctx.ellipse(gx, gz, 14 * scale, 12 * scale, .08, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+  ctx.beginPath();
+  for (let i = 0; i < 48; i++) {
+    const shore = lakeEdge(i * Math.PI / 24);
+    ctx[i ? 'lineTo' : 'moveTo'](...point(shore.x, shore.z));
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#799fc2';
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#cbdfed';
+  ctx.stroke();
   ctx.strokeStyle = '#d9c69e';
   ctx.lineWidth = 1.55 * scale;
   ctx.lineJoin = ctx.lineCap = 'round';
@@ -73,7 +84,7 @@ function backdrop(canvas) {
 
 export function mapTargets(state) {
   const marked = errandTarget(errands.find(errand => errand.id === state.trackedErrand), state.errands[state.trackedErrand]);
-  return [home, garden, ...places, ...ornaments.filter(o => state.gardenEntered && !state.collected.has(o.id)),
+  return [home, garden, frozenLake, ...places, ...ornaments.filter(o => state.gardenEntered && !state.collected.has(o.id)),
     ...mice.filter(m => !state.scared.has(m.id)),
     ...(state.gardenEntered && !state.gardenMouseChased && !state.finished ? [gardenMouse] : []),
     ...(state.called && !state.cheeseSaved ? [cheese] : []),
@@ -115,6 +126,13 @@ export function drawMap(canvas, state, active, detailed = false) {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (mark.id === frozenLake.id) {
+      ctx.fillStyle = '#d6effa';
+      ctx.strokeStyle = '#384f68';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     } else {
       ctx.rotate(Math.PI / 4);
       ctx.fillRect(-r, -r, r * 2, r * 2);
@@ -122,8 +140,8 @@ export function drawMap(canvas, state, active, detailed = false) {
     }
     ctx.restore();
     const named = !mark.id.startsWith('ornament') && !mark.id.startsWith('mouse') && mark.id !== 'garden-mouse' && (!mark.decoration || mark.id === active?.id);
-    if ((detailed && named) || mark.id === 'home' || mark.id === 'garden') {
-      const text = mark.id === 'garden' ? (detailed ? 'Snowdrop’s Garden' : 'GARDEN') : mark.id === 'home' ? 'HOME' : mark.name;
+    if ((detailed && named) || mark.id === 'home' || mark.id === 'garden' || mark.id === frozenLake.id) {
+      const text = mark.id === 'garden' ? (detailed ? 'Snowdrop’s Garden' : 'GARDEN') : mark.id === 'home' ? 'HOME' : mark.id === frozenLake.id && !detailed ? 'ICE' : mark.name;
       labels.push({ text, x, y, priority: mark.id === 'home' ? 3 : mark.id === active?.id ? 2 : 1 });
     }
   }

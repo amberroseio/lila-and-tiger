@@ -39,7 +39,7 @@
 .portrait-picker button{min-width:66px;min-height:43px;padding:6px 12px;border:1px solid transparent;border-radius:4px;background:transparent;font-weight:650}
 .portrait-picker button:hover{border-color:#8a8a80}
 .portrait-picker button[aria-pressed=true]{background:var(--accent);color:#24252a}
-.portrait-mode :is(.compass,.location-label,.route-hint,.edge-arrow,.waypoint,.toast,.mini,.touch-controls,.action){display:none!important}
+.portrait-mode :is(.compass,.location-label,.route-hint,.runner-cue,.edge-arrow,.waypoint,.toast,.mini,.touch-controls,.action){display:none!important}
 @media(pointer:coarse){#portrait-button kbd{display:none}}
 .touch-controls{inset:0;pointer-events:none}
 .movement-stick{--stick-x:0px;--stick-y:0px;position:absolute;left:clamp(12px,3vw,28px);bottom:clamp(17px,4vh,46px);width:clamp(101px,22vw,132px);aspect-ratio:1;border:1px solid #cbd6dd8a;border-radius:50%;background:#12202aa8;box-shadow:inset 0 0 0 8px #d2e0e810,0 5px 19px #101a2661;pointer-events:auto;touch-action:none}
@@ -75,6 +75,14 @@
 .route-hint i{flex:0 0 34px;height:34px;display:grid;place-items:center;border-radius:50%;
   background:#f5cc88;color:#202b35;font:900 24px/1 system-ui}
 .route-hint.urgent{border-color:#ffd197;background:#382b34f4}
+.runner-cue{position:absolute;z-index:2;top:25%;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);
+  padding:8px 21px 10px;border:1px solid #bbd9e1;border-bottom:3px solid #739ba9;border-radius:12px;
+  background:#112a39f2;color:#f9ddb0;text-align:center;pointer-events:none}
+.runner-cue strong,.runner-cue span{display:block;white-space:nowrap}
+.runner-cue strong{font:800 clamp(26px,5.5vw,52px)/1.06 var(--sans)}
+.runner-cue span{margin-top:5px;color:#edf8fa;font:640 clamp(12px,1.6vw,16px)/1.2 var(--sans)}
+.touch-layout .runner-cue{top:max(86px,25%)}
+.runner-active #touch-run{display:none}
 .edge-arrow{position:absolute;z-index:1;width:38px;height:46px;background:#ffd585;
   clip-path:polygon(50% 0,100% 74%,63% 64%,63% 100%,37% 100%,37% 64%,0 74%);pointer-events:none}
 .action{min-height:50px;padding:8px 17px;border-radius:12px}

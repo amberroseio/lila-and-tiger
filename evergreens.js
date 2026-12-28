@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { floorAt } from './village.js?v=7';
+import { floorAt, villageFirs } from './village.js?v=10';
 import { noise } from './noise.js';
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -80,12 +80,7 @@ export function plantEvergreens(scene, lightweight, lowPower) {
     if (Math.abs(x) < 43 && Math.abs(z) < 44) continue;
     distant.push({ x, z, height: 4 + noise(i, 2) * 8, seed: i });
   }
-  const nearby = [
-    [-8, 12, 8.1], [-12, -13, 6.4], [-10, -18, 6], [-12, -23, 7.1], [-12, -34, 6.1],
-    [7, -37, 7.8], [13.6, -33, 6.7], [16.4, -27, 6.3], [16, -20, 7.4], [11, -12.1, 5.6],
-    [-13, 12, 5.2], [-15, 14, 7.6], [7, 14, 5.2], [10, 15.8, 6.9], [-11, 35, 7.3],
-    [8.8, 35.2, 5.7], [33.5, 20, 8.6], [-33, 17, 7.6], [-34, -15, 6.1], [32.5, -25, 7.4]
-  ].map(([x, z, height], seed) => ({ x, z, height, seed, detailed: true }));
+  const nearby = villageFirs.map((tree, seed) => ({ ...tree, seed }));
   const all = [...nearby, ...distant];
   const dummy = new THREE.Object3D();
   const trunks = new THREE.InstancedMesh(pineTrunk, trunkMaterial, all.length);

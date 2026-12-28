@@ -277,15 +277,16 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
       const beat = (actor.steps || 0) * 7.4;
       const running = actor.running;
       const jumping = actor.grounded === false;
+      const sliding = actor.skidding && !jumping;
       shadow.visible = !jumping;
       for (const { hip, knee, paw, hind, x } of legs) {
         const offset = hind ? (x > 0 ? .37 : .86) : (x < 0 ? .14 : .62);
         const swing = Math.sin(beat + offset * Math.PI * 2);
-        hip.rotation.x = jumping ? (hind ? -.39 : .32) : moving ? swing * (running ? .72 : .48) : 0;
-        knee.rotation.x = jumping ? .46 : (hind ? -.16 : .035) + (moving ? Math.max(0, swing) * .57 : 0);
+        hip.rotation.x = jumping ? (hind ? -.39 : .32) : sliding ? (hind ? .16 : -.18) : moving ? swing * (running ? .72 : .48) : 0;
+        knee.rotation.x = jumping ? .46 : sliding ? (hind ? -.24 : .20) : (hind ? -.16 : .035) + (moving ? Math.max(0, swing) * .57 : 0);
         paw.rotation.x = moving ? -hip.rotation.x * .57 - knee.rotation.x * .62 : 0;
       }
-      body.position.y = moving && !reduced ? Math.abs(Math.sin(beat)) * (running ? .070 : .039) : Math.sin(time * 2.1) * .007;
+      body.position.y = sliding ? -.054 : moving && !reduced ? Math.abs(Math.sin(beat)) * (running ? .070 : .039) : Math.sin(time * 2.1) * .007;
       tailBase.rotation.y = .29 + Math.sin(time * 1.2) * .13;
       tailBase.rotation.z = Math.sin(time * (moving ? 3.9 : 1.4) - .50) * (reduced ? .09 : .23);
       tailBase.rotation.x = moving ? .23 : .02 + Math.sin(time * 1.6) * .10;
