@@ -257,8 +257,8 @@ export function createWorld(host, season = christmas) {
       snow(reduced ? 0 : dt, time);
       renderer.render(scene, camera);
     },
-    project(point) {
-      projection.set(point.x, floorAt(point.x, point.z) + 1.66, point.z).project(camera);
+    project(point, height = 1.66) {
+      projection.set(point.x, floorAt(point.x, point.z) + height, point.z).project(camera);
       if (projection.z < -1 || projection.z > 1 || Math.abs(projection.x) > .91 || Math.abs(projection.y) > .88) return null;
       return { x: (1 + projection.x) * 50, y: (1 - projection.y) * 50 };
     }

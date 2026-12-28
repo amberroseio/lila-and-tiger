@@ -479,10 +479,10 @@ scene.addEventListener('pointermove', event => {
 scene.addEventListener('pointerup', event => {
   if (drag?.id !== event.pointerId) return;
   if (drag.travel < 7 && state.chase && distance(state.player, state.kitten) <= chaseRange) {
-    const kitten = world.project(state.kitten);
+    const kitten = world.project(state.kitten, .52);
     const rect = stage.getBoundingClientRect();
     if (kitten && Math.hypot(event.clientX - rect.left - rect.width * kitten.x / 100,
-      event.clientY - rect.top - rect.height * kitten.y / 100 - 40) < 92) interact();
+      event.clientY - rect.top - rect.height * kitten.y / 100) < 64) interact();
   }
   drag = null;
 });
