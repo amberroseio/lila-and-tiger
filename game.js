@@ -4,6 +4,7 @@ import { drawMap, mapTargets, pickTarget } from './map.js?v=7';
 const $ = id => document.getElementById(id);
 const panel = $('panel'), body = $('panel-body'), stage = $('stage'), scene = $('scene');
 const coarse = matchMedia('(pointer: coarse)');
+const touchDevice = () => coarse.matches || (navigator.maxTouchPoints > 0 && /Silk\//i.test(navigator.userAgent));
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const keys = new Set();
 const thumbstick = { pointer: null, side: 0, front: 0 };
@@ -222,6 +223,7 @@ function populateHelp() {
     ['G / Groom Tiger', 'Get close to groom Tiger, distract him from mischief, or clean snow off him.'],
     ['E / tap action', 'Nudge Tiger away up close, tidy his messes, invite a friend, or pick up an ornament.'],
     ['M / J', 'Open the village map or your journal.'],
+    ['Pause / P', 'Pause the game and take a break.'],
     ['Tap a cat / F', 'Look at Lila or Tiger from the front. Press F or choose Cat faces to see them together.'],
     ['Esc', 'Close a panel.']
   ];
@@ -271,13 +273,21 @@ function showPanel(name) {
   drag = null;
   if (document.pointerLockElement) document.exitPointerLock();
   openPanel = name;
+  panel.classList.toggle('pause-panel', name === 'pause');
   $('panel-title').textContent = {
-    map: 'Village map', journal: 'Christmas journal', help: 'Controls',
+    map: 'Village map', journal: 'Christmas journal', help: 'Controls', pause: 'Game paused',
     ending: 'Home for Christmas', restart: 'Start a new Christmas?'
   }[name];
   if (name === 'map') populateMap();
   if (name === 'journal') populateJournal();
   if (name === 'help') populateHelp();
+  if (name === 'pause') {
+    const resumeButton = make('button', 'Keep playing', 'primary');
+    const helpButton = make('button', 'Controls', 'landmark');
+    resumeButton.addEventListener('click', () => panel.close());
+    helpButton.addEventListener('click', () => showPanel('help'));
+    body.replaceChildren(resumeButton, helpButton);
+  }
   if (name === 'ending') {
     const copy = make('p', 'Marley opens the door to four new friends. The ornaments are back on the tree, the mice have left the yard, and Tiger has a cat treat of his own while Marley saves the Christmas cheese for supper.', 'ending');
     const button = make('button', 'Back to the village', 'primary');
@@ -679,6 +689,14 @@ function goalCopy(target, destination, meters) {
   return ['Visit ' + target.name, (target.place || destination.name) + ' · ' + distanceLabel];
 }
 
+function goalProgress(target) {
+  if (state.snowHide?.hidden) return [state.snowHide.scoops, 3, 'Scoops of snow'];
+  if (target?.id?.startsWith('ornament-')) return [state.collected.size, ornaments.length, 'Ornaments found'];
+  if (target?.id?.startsWith('mouse-')) return [state.scared.size, mice.length, 'Yard mice chased away'];
+  if (places.includes(target)) return [state.invited.size, places.length, 'Neighbors invited'];
+  return null;
+}
+
 function updateHud() {
   const { player, chase } = state;
   const heading = (Math.round(-state.yaw * 180 / Math.PI) % 360 + 360) % 360;
@@ -715,6 +733,15 @@ function updateHud() {
     const title = hint.querySelector('strong'), detail = hint.querySelector('span');
     if (title.textContent !== copy[0]) title.textContent = copy[0];
     if (detail.textContent !== copy[1]) detail.textContent = copy[1];
+  }
+  const meter = $('goal-progress');
+  const count = document.body.classList.contains('touch-layout') && goalProgress(target);
+  meter.hidden = !count;
+  if (count) {
+    const [value, max, label] = count;
+    if (meter.max !== max) meter.max = max;
+    if (meter.value !== value) meter.value = value;
+    if (meter.getAttribute('aria-label') !== label) meter.setAttribute('aria-label', label);
   }
   const edge = $('edge-arrow');
   edge.hidden = !destination || Boolean(point) || state.runnerMode === 'dog';
@@ -807,13 +834,13 @@ async function begin() {
     stage.classList.add('playing');
     $('intro').hidden = true;
     for (const id of ['location', 'compass', 'mini-button', 'portrait-button']) $(id).hidden = false;
-    $('touch-controls').hidden = !coarse.matches;
     playing = true;
+    syncTouchLayout();
     scene.tabIndex = -1;
     scene.focus({ preventScroll: true });
     requestGameFrame();
     if (!state.finished) notify('Christmas Eve', 'Marley is getting supper ready',
-      coarse.matches ? 'Drag the left stick to move. Swipe the snowy scene to look around.' :
+      touchDevice() ? 'Drag the left stick to move. Swipe the snowy scene to look around.' :
         'Use W, A, S, D to move and drag the scene to look around.');
   } catch (error) {
     console.error(error);
@@ -827,7 +854,13 @@ async function begin() {
 $('start-button').addEventListener('click', begin);
 $('action-button').addEventListener('click', interact);
 $('groom-button').addEventListener('click', groomTiger);
-$('touch-jump').addEventListener('click', jump);
+$('touch-jump').addEventListener('pointerdown', event => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  jump();
+});
+$('touch-jump').addEventListener('click', event => { if (!event.detail) jump(); });
+$('pause-button').addEventListener('click', () => showPanel('pause'));
 $('portrait-button').addEventListener('click', () => portrait ? closePortrait() : openPortrait('both'));
 $('portrait-close').addEventListener('click', () => closePortrait());
 for (const button of document.querySelectorAll('[data-portrait]')) {
@@ -842,12 +875,24 @@ panel.addEventListener('close', () => {
   hudTime = 1;
   requestGameFrame();
 });
-coarse.addEventListener('change', () => { $('touch-controls').hidden = !playing || !coarse.matches; });
+function syncTouchLayout() {
+  const touch = touchDevice();
+  document.body.classList.toggle('touch-layout', touch);
+  $('touch-controls').hidden = !playing || !touch;
+  $('pause-button').hidden = !playing || !touch;
+  if (!touch) resetThumbstick();
+}
+syncTouchLayout();
+coarse.addEventListener('change', syncTouchLayout);
 const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 window.addEventListener('keydown', event => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (!event.repeat && event.code === 'KeyM') showPanel('map');
   if (!event.repeat && event.code === 'KeyJ') showPanel('journal');
+  if (playing && !event.repeat && event.code === 'KeyP' && (!panel.open || openPanel === 'pause')) {
+    showPanel('pause');
+    return;
+  }
   if (!playing || panel.open) return;
   if (!event.repeat && event.code === 'KeyF') {
     event.preventDefault();

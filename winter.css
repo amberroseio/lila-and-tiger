@@ -99,3 +99,78 @@
   .action{bottom:19px}
   .groom-action{bottom:77px}
 }
+
+
+/* Touch layout: movement and jumping sit in separate thumb zones. */
+.touch-layout .control-strip{display:none}
+.touch-layout .touch-tip{display:block;font-size:11px;line-height:1.3}
+.touch-layout .topbar{height:58px;gap:8px;padding-inline:max(9px,env(safe-area-inset-left)) max(9px,env(safe-area-inset-right))}
+.touch-layout nav{gap:4px}
+.touch-layout nav .nav-button{min-height:44px;padding-inline:9px;font-size:12px;font-weight:650}
+.touch-layout nav kbd,.touch-layout .action kbd,.touch-layout #portrait-button kbd{display:none}
+.touch-layout .touch-pause>span{font:inherit;color:inherit}
+.touch-pause i{width:11px;height:13px;border-inline:3px solid #edcc9f}
+.touch-layout #stage.playing{
+  --stick-size:clamp(108px,22vw,154px);
+  --jump-size:clamp(79px,16vw,101px);
+  --dock-gap:clamp(14px,4vw,29px);
+  --dock-bottom:max(17px,env(safe-area-inset-bottom));
+  margin-inline:0
+}
+.touch-layout .mini,.touch-layout .compass{display:none!important}
+.touch-layout .movement-stick{
+  width:var(--stick-size);
+  left:max(var(--dock-gap),env(safe-area-inset-left));
+  bottom:var(--dock-bottom);
+  border:2px solid #f7e2bfbd;background:#223645b3;
+  box-shadow:inset 0 0 0 7px #f3e5cc1c,0 3px 14px #10172074
+}
+.touch-layout .movement-stick i{width:49%;background:#f0d6adc9;border-color:#fff5e3d9}
+.touch-layout .movement-stick span{bottom:8px;font-size:12px}
+.touch-layout .touch-actions{
+  right:max(var(--dock-gap),env(safe-area-inset-right));
+  bottom:var(--dock-bottom);display:flex;flex-direction:column;align-items:center;gap:8px
+}
+.touch-layout .touch-actions button{
+  min-width:53px;min-height:48px;width:auto;height:auto;padding:0 12px;
+  font-size:14px;background:#172a39ed;border:1px solid #b8cae0a3;border-radius:23px
+}
+.touch-layout .touch-actions #touch-jump{
+  width:var(--jump-size);height:var(--jump-size);padding:0;
+  font-size:clamp(18px,3vw,25px);color:#292d35;border:2px solid #fff1cf;background:#eac49a;
+  box-shadow:0 4px 0 #976e4d,0 6px 14px #0d192b81;border-radius:50%
+}
+.touch-layout .touch-actions #touch-jump:active{transform:translateY(2px);box-shadow:0 2px 0 #976e4d}
+.touch-layout .context-actions{
+  position:absolute;z-index:2;left:50%;
+  bottom:calc(var(--dock-bottom) + max(var(--stick-size),var(--jump-size) + 56px) + 12px);
+  transform:translateX(-50%);width:min(480px,calc(100% - 32px));
+  display:flex;flex-wrap:wrap;justify-content:center;gap:7px;pointer-events:none
+}
+.touch-layout .context-actions .action{
+  position:static;transform:none;pointer-events:auto;min-height:49px;max-width:100%;white-space:normal;
+  border-radius:22px;padding:8px 16px;text-align:center
+}
+.touch-layout .context-actions .action span{font-size:16px}
+.touch-layout .location-label{bottom:4px;left:50%;transform:translateX(-50%);max-width:calc(100% - 30px);white-space:nowrap}
+.touch-layout .route-hint{top:13px;left:13px;max-width:calc(100% - 26px)}
+#goal-progress{display:block;width:min(138px,100%);height:7px;margin-top:7px;accent-color:#f2c584;border-radius:6px}
+.touch-layout .toast{top:112px;left:13px;transform:none;max-width:calc(100% - 26px)}
+.touch-layout .footer{height:44px;gap:6px;padding-inline:10px}
+.touch-layout .footer-actions .text-button{min-height:38px;white-space:nowrap}
+.touch-layout .portrait-mode .context-actions{display:none}
+.pause-panel #panel-body{display:flex;flex-direction:column;align-items:stretch;gap:10px}
+.pause-panel #panel-body button{justify-content:center;min-height:48px;text-align:center}
+@media(max-width:375px){
+  .touch-layout .topbar{gap:3px}
+  .touch-layout nav{gap:1px}
+  .touch-layout nav .nav-button{padding-inline:6px}
+  .touch-layout .wordmark .brandmark{display:none}
+}
+@media (orientation:landscape) and (max-height:580px){
+  .touch-layout #stage.playing{--stick-size:clamp(97px,24vh,132px);--jump-size:clamp(65px,17vh,85px);--dock-bottom:12px}
+  .touch-layout .context-actions{bottom:var(--dock-bottom);width:calc(100% - var(--stick-size) * 2 - var(--dock-gap) * 2 - 22px)}
+  .touch-layout .location-label{display:none}
+  .touch-layout .topbar{height:48px}
+  .touch-layout .footer{height:38px}
+}

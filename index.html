@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#121c24">
   <title>Lila &amp; Tiger — Christmas in Lantern Hollow</title>
   <link rel="stylesheet" href="./base.css">
-  <link rel="stylesheet" href="./winter.css?v=8">
+  <link rel="stylesheet" href="./winter.css?v=9">
 </head>
 <body>
   <header class="topbar">
@@ -14,6 +14,7 @@
     <nav aria-label="Game panels">
       <button class="nav-button" id="map-button"><span aria-hidden="true">◇</span> Map <kbd>M</kbd></button>
       <button class="nav-button" id="journal-button"><span aria-hidden="true">▤</span> Journal <kbd>J</kbd></button>
+      <button class="nav-button touch-pause" id="pause-button" type="button" aria-label="Pause game" hidden><i aria-hidden="true"></i><span>Pause</span></button>
     </nav>
     <div class="progress" aria-label="Neighbors invited"><span class="progress-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="progress-count" aria-live="polite">0 / 4</span></div>
   </header>
@@ -29,7 +30,7 @@
     <div class="location-label" id="location" hidden><i></i><div id="character-label">LILA</div><span id="location-label">HOME PORCH</span></div>
     <div id="compass" class="compass" hidden><div id="compass-label"></div><div class="ticks"></div><span aria-hidden="true">▾</span></div>
     <div class="route-hint" id="route-hint" aria-label="Current goal" hidden>
-      <i aria-hidden="true">⬆</i><div><strong></strong><span></span></div>
+      <i aria-hidden="true">⬆</i><div><strong></strong><span></span><progress id="goal-progress" aria-label="Current goal progress" hidden></progress></div>
     </div>
     <div id="edge-arrow" class="edge-arrow" aria-hidden="true" hidden></div>
     <div class="waypoint" id="waypoint" aria-hidden="true" hidden><span class="waypoint-point"></span><strong></strong><small></small></div>
@@ -41,13 +42,15 @@
     </button>
     <div class="touch-controls" id="touch-controls" hidden>
       <div id="movement-stick" class="movement-stick" role="group" aria-label="Drag the thumbstick to move"><i aria-hidden="true"></i><span aria-hidden="true">Move</span></div>
-      <div class="touch-actions">
+      <div class="touch-actions" role="group" aria-label="Run and jump">
         <button type="button" data-move="ShiftLeft" aria-label="Run">Run</button>
         <button type="button" id="touch-jump" aria-label="Jump">Jump</button>
       </div>
     </div>
-    <button class="primary action groom-action" id="groom-button" hidden><kbd>G</kbd> <span>Groom Tiger</span></button>
-    <button class="primary action" id="action-button" hidden><kbd>E</kbd> <span>Meow</span></button>
+    <div class="context-actions" role="group" aria-label="Nearby actions">
+      <button class="primary action groom-action" id="groom-button" hidden><kbd>G</kbd> <span>Groom Tiger</span></button>
+      <button class="primary action" id="action-button" hidden><kbd>E</kbd> <span>Meow</span></button>
+    </div>
     <section class="portrait-controls" id="portrait-controls" aria-label="Cat faces" hidden>
       <button class="close portrait-close" id="portrait-close" aria-label="Back to the game">×</button>
       <div class="portrait-picker" role="group" aria-label="Choose a cat">
@@ -74,6 +77,6 @@
     <div class="panel-header"><div><div class="eyebrow">LANTERN HOLLOW</div><h2 id="panel-title"></h2></div><button id="close-panel" class="close" aria-label="Close panel">×</button></div>
     <div id="panel-body"></div>
   </dialog>
-  <script type="module" src="./game.js?v=8"></script>
+  <script type="module" src="./game.js?v=9"></script>
 </body>
 </html>
