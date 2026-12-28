@@ -75,7 +75,11 @@ function notify(type, title, copy) {
 function nextTarget() {
   if (state.snowHide) return { ...state.snowHide.bank, name: 'Tiger’s pawprints' };
   if (state.finished) return null;
-  if (state.chase) return { ...state.kitten, name: 'Tiger' };
+  if (state.chase) {
+    const kitten = state.kitten;
+    const cottage = cottageAt(kitten.x, kitten.z);
+    return { ...kitten, cottage, upstairs: upstairs(cottage, kitten.y), name: 'Tiger' };
+  }
   if (state.called) return state.cheeseSaved ? home : cheese;
   const neighbor = places.find(p => !state.invited.has(p.id));
   if (!neighbor) return mice.find(m => !state.scared.has(m.id)) ?? home;
