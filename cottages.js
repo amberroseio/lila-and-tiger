@@ -185,13 +185,22 @@ export function makeCottage(scene, c) {
     trim.rotation.z = x * .35;
     shape(group, sphere, '#b04a4a', x, doorwayHeight + .02, front + .42, .067, .066, .06);
   }
+  wood(group, 0, wallHeight - .015, 0, c.w, .18, c.d, '#705745');
+  for (let i = 0; i < 6; i++) {
+    const z = (i - 2.5) * c.d / 6;
+    wood(group, 0, wallHeight - .22, z, c.w, .23, .24, c.trim);
+  }
+  const portrait = shape(group, box, '#aa8b60', -c.w / 2 + .21, 2.04, -.52, .13, 1.08, 1.48);
+  portrait.castShadow = false;
+  wood(group, -c.w / 2 + .29, 2.05, -.52, .03, .91, 1.30, '#766b68');
+  for (let i = 0; i < 5; i++) wood(group, -c.w / 2 + .313, 1.81 + noise(i, 47) * .45,
+    -.98 + i * .23, .02, .32 + noise(i, 58) * .18, .14, i % 2 === 0 ? '#495a60' : '#a9a2a1');
   furnishings(group, c);
   shape(group, sphere, '#ecc389', .8, 2.99, .1, .22, .13, .22).material = amber;
   wood(group, .80, 3.44, .1, .052, .83, .05, iron);
   batchStatic(group);
   const cap = roof(group, c);
   batchStatic(cap);
-  return { cap, cottage: c };
 }
 
 function batchStatic(group) {

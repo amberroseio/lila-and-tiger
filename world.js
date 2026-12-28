@@ -2,7 +2,7 @@ import * as THREE from './vendor/three.module.min.js';
 import { makeCat, shape } from './cats.js?v=2';
 import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, gardenMouse, walkable } from './village.js?v=2';
 import { noise } from './noise.js';
-import { makeCottage } from './cottages.js?v=2';
+import { makeCottage } from './cottages.js?v=3';
 import { plantEvergreens } from './evergreens.js?v=2';
 
 const box = new THREE.BoxGeometry();
@@ -109,7 +109,7 @@ export function createWorld(host, season = christmas) {
   moon.shadow.bias = -.00019;
   scene.add(moon);
   makeGround(scene, season);
-  const buildings = cottages.map(c => makeCottage(scene, c));
+  cottages.forEach(c => makeCottage(scene, c));
   const roomLight = new THREE.PointLight('#ffd1a2', 38, 11.5, 2);
   roomLight.position.set(0, -20, 0);
   scene.add(roomLight);
@@ -174,7 +174,6 @@ export function createWorld(host, season = christmas) {
   const snow = winterParticles(scene, season.snowfall);
   const projection = new THREE.Vector3();
   let cameraReady = false;
-  let activeCottage;
   let indoorLightIntensity = 0;
   let scaleCheck = 0;
   let samplingTime = 0;
@@ -206,10 +205,6 @@ export function createWorld(host, season = christmas) {
       }
       const { player, kitten, yaw, pitch, invited, mischief, collected, finished, cheeseSaved } = state;
       const inside = cottageAt(player.x, player.z);
-      if (inside !== activeCottage) {
-        for (const { cap, cottage } of buildings) cap.visible = cottage !== inside;
-        activeCottage = inside;
-      }
       indoorLightIntensity = THREE.MathUtils.lerp(indoorLightIntensity, inside ? 37 : 0, Math.min(1, dt * 8));
       roomLight.intensity = indoorLightIntensity;
       if (inside) roomLight.position.set(inside.x, floorAt(inside.x, inside.z) + 2.85, inside.z);
