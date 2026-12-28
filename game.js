@@ -462,8 +462,8 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=3');
-    world = createWorld(scene);
+    const { createWorld } = await import('./world.js?v=4');
+    world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
     for (const id of ['location', 'compass', 'mini-button']) $(id).hidden = false;

@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { shape } from './cats.js?v=2';
+import { shape } from './cats.js?v=4';
 import { cottageFloor, cottageWalls, cottageFurniture, doorwayWidth, doorwayHeight, wallHeight, wallDepth } from './village.js?v=2';
 import { noise } from './noise.js';
 

@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
-import { makeCat, shape } from './cats.js?v=2';
+import { makeCat, shape } from './cats.js?v=4';
+import { loadCatPortraits } from './cat-portraits.js';
 import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, gardenMouse, walkable } from './village.js?v=2';
 import { noise } from './noise.js';
 import { makeCottage } from './cottages.js?v=3';
@@ -82,7 +83,8 @@ function winterParticles(scene, enabled) {
   };
 }
 
-export function createWorld(host, season = christmas) {
+export async function createWorld(host, season = christmas) {
+  await loadCatPortraits();
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(season.sky);
   scene.fog = new THREE.FogExp2(season.fog, .014);
@@ -121,15 +123,15 @@ export function createWorld(host, season = christmas) {
     lantern(post, 0, 1.45, 0, 1.18);
   }
 
-  const lila = makeCat(scene, { coat: '#21232d', bib: '#f3efeb', tuxedo: true, santa: true });
-  const tiger = makeCat(scene, { coat: '#756253', bib: '#c6b49d', stripe: '#362e2e', eyes: '#879a84', size: .66 });
+  const lila = makeCat(scene, { portrait: 'lila', coat: '#21232d', bib: '#f3efeb', tuxedo: true, santa: true });
+  const tiger = makeCat(scene, { portrait: 'tiger', coat: '#756253', bib: '#c6b49d', stripe: '#362e2e', eyes: '#879a84', size: .66 });
   const girl = marley(scene);
   const mouseModels = mice.map(() => smallAnimal(scene));
   const runnerModel = smallAnimal(scene);
   runnerModel.scale.setScalar(.70);
   const dogModels = dogs.map(() => smallAnimal(scene, true));
   const guests = places.map((point, i) => ({
-    point, guest: makeCat(scene, { ...point, size: point.cottage ? .73 : .88 }),
+    point, guest: makeCat(scene, { ...point, portrait: point.name.toLowerCase(), size: point.cottage ? .73 : .88 }),
     seat: { x: home.x - 2.4 + i * 1.6, z: home.z + 3.2, facing: .10 * i - .15 }
   }));
   const props = new Map(places.filter(p => p.task).map(p => {

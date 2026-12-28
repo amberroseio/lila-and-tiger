@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
+import { applyCatPortrait } from './cat-portraits.js';
 import { catSurface, headPivot, joints } from './cat-mesh.js?v=2';
 import { noise } from './noise.js';
 
@@ -165,7 +166,7 @@ function whiskers(head, color) {
   head.add(new THREE.LineSegments(geo, fineFuzz));
 }
 
-export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, santa = false, eyes = '#b9a66b' }) {
+export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, santa = false, eyes = '#b9a66b', portrait }) {
   const root = new THREE.Group(), body = new THREE.Group();
   const main = new THREE.Color(coat), light = new THREE.Color(bib);
   const markings = new THREE.Color(stripe || coat);
@@ -199,7 +200,7 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
   shell(tailBase, tail, (color, x, y, z) => color.copy(main).lerp(markings,
     stripe ? THREE.MathUtils.smoothstep(Math.sin(y * 37 + z * 14), -.06, .79) * .95 : 0));
 
-  const mesh = new THREE.SkinnedMesh(paint(catSurface(), (color, x, y, z) => {
+  const geometry = paint(catSurface(), (color, x, y, z) => {
     const cheek = Math.abs(x);
     const face = THREE.MathUtils.smoothstep(-z, .47, .66);
     const stripeWave = Math.sin(z * 32 + cheek * 15 - y * 11 + Math.sin(y * 14 + z * 4) * .88);
@@ -216,7 +217,9 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
       const chin = face * (1 - THREE.MathUtils.smoothstep(y + cheek * .27, .766, .808));
       color.lerp(light, Math.max(belly * .60, chin * .91));
     }
-  }), coatMaterial);
+  });
+  const faceMaterial = applyCatPortrait(geometry, coatMaterial, portrait);
+  const mesh = new THREE.SkinnedMesh(geometry, faceMaterial ?? coatMaterial);
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   body.add(mesh);
@@ -242,7 +245,8 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
 
   for (const side of [-1, 1]) {
     const ear = new THREE.Group();
-    ear.position.set(side * .155, .145, .025);
+    ear.position.set(side * .143, .143, .005);
+    ear.scale.set(.93, kitten ? .94 : .77, .68);
     ear.rotation.z = -side * .28;
     ear.rotation.x = -.27;
     ear.rotation.y = side * .15;
@@ -253,13 +257,15 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
       color.set(tuxedo ? '#7f6166' : '#a17b70');
       color.lerp(light, Math.max(0, (.14 - y) * 1.6));
     });
-    catEye(head, side, eyes, kitten);
+    if (!faceMaterial) catEye(head, side, eyes, kitten);
   }
-  const nose = ball(head, 0, -.064, -.325, .050, .028, .023,
-    color => color.set(tuxedo ? '#b77d7b' : '#795654'), (x, y, z) => [x * (1 + (y + .07) * 8), y, z]);
-  nose.material = nose.material.clone();
-  nose.material.roughness = .44;
-  whiskers(head, new THREE.Color(tuxedo ? '#dedde0' : '#ded0bc'));
+  if (!faceMaterial) {
+    const nose = ball(head, 0, -.064, -.325, .050, .028, .023,
+      color => color.set(tuxedo ? '#b77d7b' : '#795654'), (x, y, z) => [x * (1 + (y + .07) * 8), y, z]);
+    nose.material = nose.material.clone();
+    nose.material.roughness = .44;
+    whiskers(head, new THREE.Color(tuxedo ? '#dedde0' : '#ded0bc'));
+  }
   if (santa) makeSantaHat(head, light);
 
   return {
