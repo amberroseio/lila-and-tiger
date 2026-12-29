@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
 import { villageFirs } from './village.js?v=15';
-import { landscapeHeight } from './winter-look.js?v=16';
+import { landscapeHeight } from './winter-look.js?v=20';
 import { noise } from './noise.js';
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -99,7 +99,16 @@ export function plantEvergreens(scene, lightweight, lowPower) {
   trunks.receiveShadow = true;
   scene.add(trunks);
 
-  for (const [trees, detailed] of [[nearby, true], [distant, false]]) {
+  const writeInstance = (tree, mesh, index) => {
+    const { x, z, height, seed, ground } = tree;
+    const width = height * (.89 + noise(seed + 29, 1.4) * .22);
+    dummy.position.set(x, ground, z);
+    dummy.scale.set(width, height, width);
+    dummy.rotation.set(0, seed * 2.399, 0);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(index, dummy.matrix);
+  };
+  for (const [trees, detailed] of (lowPower ? [[distant, false]] : [[nearby, true], [distant, false]])) {
     const count = lowPower && !detailed ? 1 : 3;
     for (let variant = 0; variant < count; variant++) {
       const groups = new Map();
@@ -113,19 +122,35 @@ export function plantEvergreens(scene, lightweight, lowPower) {
       const geometry = crownGeometry(variant * 379 + 16, detailed, lightweight, lowPower);
       for (const group of groups.values()) {
         const mesh = new THREE.InstancedMesh(geometry, crownMaterial, group.length);
-        group.forEach(({ x, z, height, seed, ground }, i) => {
-          const width = height * (.89 + noise(seed + 29, 1.4) * .22);
-          dummy.position.set(x, ground, z);
-          dummy.scale.set(width, height, width);
-          dummy.rotation.set(0, seed * 2.399, 0);
-          dummy.updateMatrix();
-          mesh.setMatrixAt(i, dummy.matrix);
-        });
+        group.forEach((tree, i) => writeInstance(tree, mesh, i));
         mesh.castShadow = detailed && !lowPower;
         mesh.receiveShadow = !lowPower;
         scene.add(mesh);
       }
     }
+  }
+
+  let updateDetail = () => {};
+  if (lowPower) {
+    // Keep the full snowy crown beside Lila; distant village firs use the simpler forest crown.
+    const detail = new THREE.InstancedMesh(crownGeometry(16, true, true, true), crownMaterial, nearby.length);
+    const mid = new THREE.InstancedMesh(crownGeometry(16, false, true, true), crownMaterial, nearby.length);
+    detail.frustumCulled = mid.frustumCulled = false;
+    detail.count = mid.count = 0;
+    scene.add(detail, mid);
+    let lastX = Infinity, lastZ = Infinity;
+    updateDetail = ({ x, z }) => {
+      if (Math.hypot(x - lastX, z - lastZ) < 2) return;
+      lastX = x;
+      lastZ = z;
+      detail.count = mid.count = 0;
+      for (const tree of nearby) {
+        const mesh = Math.hypot(tree.x - x, tree.z - z) < 20 ? detail : mid;
+        writeInstance(tree, mesh, mesh.count++);
+      }
+      detail.instanceMatrix.needsUpdate = true;
+      mid.instanceMatrix.needsUpdate = true;
+    };
   }
 
   const decorated = nearby[0];
@@ -155,4 +180,5 @@ export function plantEvergreens(scene, lightweight, lowPower) {
   star.position.set(decorated.x, decorated.ground + decorated.height * .996, decorated.z);
   star.quaternion.setFromUnitVectors(up, new THREE.Vector3(.08, 1, 0).normalize());
   scene.add(star);
+  return updateDetail;
 }

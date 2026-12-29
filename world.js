@@ -6,8 +6,8 @@ import { courses, sampleSegment } from './runner-course.js?v=13';
 import { addLanternHalos, nearChasePath, plantWinterVerge } from './winter-scenery.js?v=15';
 import { noise } from './noise.js';
 import { makeCottage, animateHearths } from './cottages.js?v=15';
-import { plantEvergreens } from './evergreens.js?v=16';
-import { addSnowClumps, addTreeShadows, landscapeHeight, makePawprints } from './winter-look.js?v=16';
+import { plantEvergreens } from './evergreens.js?v=20';
+import { addSnowClumps, landscapeHeight, makePawprints, makeSnowShade } from './winter-look.js?v=20';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -31,7 +31,7 @@ function glow(parent, x, y, z, scale) {
 }
 
 function makeGround(scene, season, lowPower) {
-  const segments = lowPower ? 116 : 190;
+  const segments = lowPower ? 104 : 190;
   const geometry = new THREE.PlaneGeometry(200, 200, segments, segments).rotateX(-Math.PI / 2);
   const positions = geometry.attributes.position;
   const base = new THREE.Color(season.snow);
@@ -40,27 +40,43 @@ function makeGround(scene, season, lowPower) {
   const coolSnow = new THREE.Color('#b3c6d7');
   const rock = new THREE.Color('#7b8490');
   const colors = [];
+  const shadow = makeSnowShade();
+  const shadowTint = new THREE.Color('#839bb7');
+  // Preserve the spacing of the main game's terrain grid near cottages and the lake.
+  const nearScale = 104 / 116;
+  const spacing = value => {
+    const abs = Math.abs(value);
+    return Math.sign(value) * (abs <= 48 / nearScale ? abs * nearScale :
+      48 + (abs - 48 / nearScale) * (52 / (100 - 48 / nearScale)));
+  };
+  for (let i = 0; i < positions.count; i++) {
+    const x = lowPower ? spacing(positions.getX(i)) : positions.getX(i);
+    const z = lowPower ? spacing(positions.getZ(i)) : positions.getZ(i);
+    positions.setXYZ(i, x, landscapeHeight(x, z), z);
+  }
+  geometry.computeVertexNormals();
+  const normals = geometry.attributes.normal;
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i), z = positions.getZ(i);
     const distant = Math.max(Math.abs(x), Math.abs(z));
-    const height = landscapeHeight(x, z);
-    positions.setY(i, height);
-    const distance = pathDistance(x, z);
-    const strength = 1 - THREE.MathUtils.smoothstep(distance + (noise(x * .85, z * .85) - .5) * .55, .52, 2.6);
+    const strength = distant > 40 ? 0 :
+      1 - THREE.MathUtils.smoothstep(pathDistance(x, z) + (noise(x * .85, z * .85) - .5) * .55, .52, 2.6);
     const drift = noise(x * .34 + z * .13, z * .41), crust = noise(x * .86, z * .73);
     const driftShade = THREE.MathUtils.smoothstep(drift, .42, .76) * (1 - strength);
     shade.copy(base).lerp(coolSnow, .36 * driftShade).lerp(path, strength * .93)
       .multiplyScalar(.91 + .10 * drift + .08 * crust);
     if (distant > 47) {
-      const slope = Math.hypot(landscapeHeight(x + 1, z) - height, landscapeHeight(x, z + 1) - height);
+      const slope = Math.hypot(normals.getX(i), normals.getZ(i)) / Math.max(.05, normals.getY(i));
       const exposed = THREE.MathUtils.smoothstep(slope + crust * .24, .46, .90);
       shade.lerp(rock, exposed * .85 * THREE.MathUtils.smoothstep(distant, 47, 77));
+    } else if (lowPower) {
+      shade.lerp(shadowTint, shadow(x, z));
     }
     colors.push(shade.r, shade.g, shade.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
   const texture = makeSnowTexture();
+  if (lowPower) texture.anisotropy = 2;
   const ground = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: .94, map: texture, bumpMap: lowPower ? null : texture, bumpScale: .13
   }));
@@ -154,8 +170,7 @@ export async function createWorld(host, season = christmas) {
   const hearthLight = new THREE.PointLight('#ff8b46', 0, 6.1, 2);
   hearthLight.position.set(0, -20, 0);
   scene.add(roomLight, hearthLight);
-  plantEvergreens(scene, mobile || lowPower, lowPower);
-  if (lowPower) addTreeShadows(scene);
+  const updateFirDetail = plantEvergreens(scene, mobile || lowPower, lowPower);
   gardenDetails(scene);
   plantWinterVerge(scene, lowPower);
   const tracks = makeRunnerTracks(scene);
@@ -422,6 +437,7 @@ export async function createWorld(host, season = christmas) {
       camera.lookAt(centerX - dx * ahead, viewHeight + .89 - pitch * .72 + runnerBlend * .22 - groomBlend * .26, centerZ - dz * ahead);
       camera.updateMatrixWorld();
       cameraReady = true;
+      updateFirDetail(camera.position);
       pawprints(player, kitten);
       snow(reduced ? 0 : dt, time);
       canopySnow(state.treeSnow, time, reduced);

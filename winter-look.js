@@ -13,35 +13,25 @@ export function landscapeHeight(x, z) {
   return floorAt(x, z) + fringe * (hills * 20 + ridge * 5 + ledges * 2.8);
 }
 
-export function addTreeShadows(scene) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 96;
-  const ctx = canvas.getContext('2d');
-  const fade = ctx.createRadialGradient(48, 48, 0, 48, 48, 46);
-  fade.addColorStop(0, 'rgba(68,102,142,.32)');
-  fade.addColorStop(.30, 'rgba(75,110,149,.24)');
-  fade.addColorStop(.67, 'rgba(85,118,156,.12)');
-  fade.addColorStop(1, 'rgba(111,141,171,0)');
-  ctx.fillStyle = fade;
-  ctx.fillRect(0, 0, 96, 96);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshBasicMaterial({
-    map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
-  });
-  const trees = villageFirs.filter(fir => !isLakeIce(fir.x + 1.8, fir.z - .6));
-  const patches = new THREE.InstancedMesh(new THREE.PlaneGeometry().rotateX(-Math.PI / 2), material, trees.length);
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < trees.length; i++) {
-    const { x, z, height } = trees[i];
-    const px = x + height * .25, pz = z - height * .14;
-    dummy.position.set(px, floorAt(px, pz) + .036, pz);
-    dummy.rotation.y = -.52;
-    dummy.scale.set(height * .89, 1, height * .38);
-    dummy.updateMatrix();
-    patches.setMatrixAt(i, dummy.matrix);
+// Bake the cool contact shadows into the snow instead of blending translucent quads every frame.
+export function makeSnowShade() {
+  const shadows = [];
+  for (const { x, z, height } of villageFirs) {
+    if (isLakeIce(x + 1.8, z - .6)) continue;
+    shadows.push({ x: x + height * .25, z: z - height * .14, width: height * .47, depth: height * .22 });
   }
-  scene.add(patches);
+  const sin = Math.sin(.52), cos = Math.cos(.52);
+  return (x, z) => {
+    let shade = 0;
+    for (const mark of shadows) {
+      const dx = x - mark.x, dz = z - mark.z;
+      if (Math.abs(dx) > mark.width || Math.abs(dz) > mark.width) continue;
+      const u = (cos * dx + sin * dz) / mark.width;
+      const v = (-sin * dx + cos * dz) / mark.depth;
+      shade = Math.max(shade, (1 - THREE.MathUtils.smoothstep(u * u + v * v, 0, 1)) * .34);
+    }
+    return shade;
+  };
 }
 
 export function addSnowClumps(scene, lowPower) {
@@ -78,7 +68,7 @@ export function addSnowClumps(scene, lowPower) {
 }
 
 export function makePawprints(scene, lowPower) {
-  const count = lowPower ? 46 : 78;
+  const count = lowPower ? 30 : 78;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d');
@@ -102,7 +92,8 @@ export function makePawprints(scene, lowPower) {
   const lastSteps = [null, null];
   let next = 0;
   return (player, kitten) => {
-    for (const [i, animal] of [player, kitten].entries()) {
+    for (let i = 0; i < 2; i++) {
+      const animal = i === 0 ? player : kitten;
       if (!animal.moving || animal.grounded === false || cottageAt(animal.x, animal.z) ||
           isLakeIce(animal.x, animal.z) || Math.abs(animal.y - floorAt(animal.x, animal.z)) > .19) continue;
       const prior = lastSteps[i];
