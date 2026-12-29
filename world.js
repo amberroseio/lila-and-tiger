@@ -1,6 +1,6 @@
-import { activeFork } from './footprints.js?v=25';
+import { activeFork } from './footprints.js?v=26';
 import * as THREE from './vendor/three.module.min.js';
-import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=25';
+import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=26';
 import { courses, sampleSegment } from './runner-course.js?v=13';
 import { AIR, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
 import { noise } from './noise.js';
@@ -9,6 +9,9 @@ import { makeDetail, range } from './detail.js';
 import { castShadow, castShadows, layShadow } from './shadows.js';
 import { makeSpray } from './spray.js';
 import { yardThings } from './yard.js';
+import { SHINING, makePost } from './post.js';
+import { makeMirror } from './mirror.js';
+import { effects, fadeEffects, makeAdjuster } from './effects.js';
 import { makeImprints } from './imprints.js';
 import { force, gustAt } from './wind.js';
 import { makeAnimal, underneath } from './animals.js';
@@ -36,15 +39,19 @@ export async function createWorld(host, season = christmas) {
   const memory = navigator.deviceMemory;
   const lowPower = /Silk\/|\bKFR[A-Z]+WI\b/i.test(navigator.userAgent) || (mobile && memory > 0 && memory <= 4);
   const renderer = new THREE.WebGLRenderer({
-    antialias: !lowPower, stencil: true,
+    antialias: false, stencil: true,
     powerPreference: lowPower ? 'default' : 'high-performance'
   });
+  // a tablet draws straight to the screen
+  const post = lowPower ? null : makePost(renderer), mirror = post && makeMirror(renderer);
   let viewportRatio = 1;
-  let renderScale = 1;
   // a tablet starts with shorter distances; each device then finds what it can draw
-  const leastRange = lowPower ? .16 : .35;
-  let mostRange = lowPower ? .6 : 1, raisedFrom = 0;
   range.value = lowPower ? .3 : 1;
+  const quality = makeAdjuster({
+    range, least: lowPower ? .16 : .35, most: lowPower ? .6 : 1,
+    slow: mobile || lowPower ? .040 : .026, fast: mobile || lowPower ? .025 : .019,
+    without: post ? [] : ['mirror', 'corners', 'beams', 'glow', 'finish']
+  });
   let appliedRatio = 0;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -75,7 +82,7 @@ export async function createWorld(host, season = christmas) {
   }));
   const files = Promise.all(['kit', 'person', 'table', 'cheese', 'bank', 'sign', 'star', 'log', 'plank', 'arrow', 'snowman', 'snowman_2', 'sledge', 'sledge_2', 'woodpile', 'hand_lantern', 'bauble_red', 'bauble_gold', 'bauble_blue'].filter(n => n !== 'hand_lantern').map(async n => [n, await loadModel(n)]));
   const lila = await makeAnimal(scene, 'lila', { scale: 1.12, long: true, lowPower });
-  const [tiger, buildings, { trees, grass, blown }, loaded] = await Promise.all([
+  const [tiger, buildings, { trees, grass, blown, ice }, loaded] = await Promise.all([
     makeAnimal(scene, 'tiger', { scale: .74, long: true, lowPower, seed: 1 }), loadHouses, landscaping, files
   ]);
   const model = Object.fromEntries(loaded), kit = model.kit;
@@ -189,15 +196,12 @@ export async function createWorld(host, season = christmas) {
   let smoke = 0, breath = 0;
   const chimneys = cottages.map(c => { const p = cottagePoint(c, 0, -c.d / 2 + .55); return { ...p, y: cottageFloor(c) + chimneyTop }; });
   let runnerBlend = 0, groomBlend = 0;
-  let samplingTime = 0;
-  let sampleCount = 0;
-  let fastWindows = 0;
 
   const drawn = new THREE.Vector2();
   host.replaceChildren(renderer.domElement);
 
   function applyResolution(portrait = false) {
-    const ratio = portrait && lowPower ? Math.min(devicePixelRatio, 1, viewportRatio * 1.2) : viewportRatio * renderScale;
+    const ratio = portrait && lowPower ? Math.min(devicePixelRatio, 1, viewportRatio * 1.2) : viewportRatio * quality.scale;
     if (ratio !== appliedRatio) {
       appliedRatio = ratio;
       renderer.setPixelRatio(ratio);
@@ -248,39 +252,9 @@ export async function createWorld(host, season = christmas) {
         showingPortrait = false;
         applyResolution();
       }
-      if (frameInterval < .22) {
-        samplingTime += frameInterval;
-        if (++sampleCount >= 45) {
-          const average = samplingTime / sampleCount;
-          const slow = mobile || lowPower ? .040 : .026, fast = mobile || lowPower ? .025 : .019;
-          if (average > slow) {
-            // first less detail far away, and only then a coarser picture
-            if (range.value > leastRange) {
-              // a step up that made it slow is not tried again; a short hitch costs nothing for good
-              if (raisedFrom) mostRange = raisedFrom;
-              range.value = Math.max(leastRange, raisedFrom || range.value * .78);
-              raisedFrom = 0;
-            } else renderScale = Math.max(.68, renderScale * .88);
-            fastWindows = 0;
-          } else if (average < fast) {
-            // the last step up is good
-            if (++fastWindows === 1) raisedFrom = 0;
-            if (fastWindows >= 3) {
-              if (renderScale < 1) renderScale = Math.min(1, renderScale + .06);
-              else {
-                raisedFrom = range.value < mostRange ? range.value : 0;
-                range.value = Math.min(mostRange, range.value * 1.2);
-              }
-              fastWindows = 0;
-            }
-          } else {
-            fastWindows = 0;
-          }
-          applyResolution();
-          samplingTime = 0;
-          sampleCount = 0;
-        }
-      }
+      quality.frame(frameInterval);
+      fadeEffects(dt);
+      applyResolution();
       const { player, kitten, yaw, pitch, invited, mischief, collected, finished, cheeseSaved } = state;
       const inside = cottageAt(player.x, player.z);
       visibleRooms.clear();
@@ -438,7 +412,9 @@ export async function createWorld(host, season = christmas) {
         spray.move([player, kitten], dt, hide);
         puffs.move(dt);
       }
-      renderer.render(scene, camera);
+      mirror?.render(scene, camera, inside ? 0 : effects.mirror.value, [ice, snowfall.flakes, halos]);
+      if (post && effects.finish.value > 0) post.render(scene, camera, { corners: effects.corners.value, beams: inside ? 0 : effects.beams.value, time });
+      else renderer.render(scene, camera);
     },
     setSearchHighlight(point) {
       searchRing.visible = Boolean(point);
@@ -491,7 +467,8 @@ export async function createWorld(host, season = christmas) {
       const aim = both && aspect < .76 ? 1.02 : choice === 'tiger' ? 1.03 : 1.11;
       portraitCamera.position.set(0, aim + .035, -.69 - distance);
       portraitCamera.lookAt(0, aim, -.71);
-      renderer.render(portraitScene, portraitCamera);
+      if (post && effects.finish.value > 0) post.render(portraitScene, portraitCamera, { time });
+      else renderer.render(portraitScene, portraitCamera);
     },
     project(point, height = 1.66) {
       projection.set(point.x, (point.y ?? floorAt(point.x, point.z)) + height, point.z).project(camera);
@@ -512,7 +489,7 @@ async function makeLandscapeAfterShade(scene, lowPower, detail) {
 let fireMaterial;
 function makeFire(hearth) {
   fireMaterial ??= new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { clock },
+    ...SHINING, side: THREE.DoubleSide, uniforms: { clock },
     vertexShader: `
       varying vec2 tex;
       void main() { tex = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -527,7 +504,7 @@ function makeFire(hearth) {
       void main() {
         float power = min(1.0, tongue(0.30, 0.67 + sin(clock * 6.3) * 0.10, 5.0) + tongue(0.51, 0.90 + cos(clock * 5.5) * 0.09, 6.4) + tongue(0.70, 0.73 + sin(clock * 6.8) * 0.12, 4.1));
         vec3 c = mix(vec3(1.0, 0.16, 0.02), vec3(1.6, 0.95, 0.35), power * (1.0 - tex.y * 0.7));
-        gl_FragColor = vec4(c * power * smoothstep(0.0, 0.08, tex.y), 1.0);
+        gl_FragColor = vec4(c * power * smoothstep(0.0, 0.08, tex.y), 0.55 * power);
       }`
   });
   const fire = new THREE.Group();

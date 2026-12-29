@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Tree, unit, cross, add, mul, dot } from './vendor/sculpt.mjs';
-import { KINDS, WAYS, kindOf, wayOf } from '../matter-kinds.js';
+import { KINDS, SHINES, WAYS, WINDOW, kindOf, wayOf } from '../matter-kinds.js';
 const { sin, cos, abs, min, max, sqrt, hypot, PI, round, floor } = Math;
 
 /** Towards the sun. It stands low in the west, so that shadows are long and every drift shows. */
@@ -58,7 +58,7 @@ function cut(s, most) {
 
 /** For every corner what its piece is made of, which way the grain runs in it, and a number of the piece: 4, 4 and 8 bits. */
 function matterOf(s) {
-  const k = kindOf(s.name) === 9 && s.glow ? 10 : kindOf(s.name), n = s.pos.length / 3, out = new Uint16Array(n).fill(k); if (!KINDS[k].grain) return out;
+  const k = kindOf(s.name) === 9 && s.glow ? 10 : kindOf(s.name), n = s.pos.length / 3, out = new Uint16Array(n).fill(k); if (s.glow && !KINDS[k].grain) return out.fill(k + 16 * (/window/.test(s.name) ? WINDOW : SHINES)); if (!KINDS[k].grain) return out;
   // corners in one place belong together, and so do those of one triangle: that makes a board
   const own = new Map(), top = new Int32Array(n), up = (i) => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
   for (let i = 0; i < n; i++) { const key = [0, 1, 2].map((a) => round(s.pos[i * 3 + a] * 2000)).join(); if (!own.has(key)) own.set(key, i); top[i] = own.get(key); }

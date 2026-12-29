@@ -253,3 +253,6 @@ dialog,.toast{background:#182631f2}
 .track-choice canvas{width:53px;height:53px}
 .track-sample{width:42px;height:42px;vertical-align:middle;margin-inline-end:7px}
 .track-feedback{min-height:1.4em;font-weight:650;color:#ffdda6}
+
+/* Opened from the home screen there is no browser around the game: keep clear of the camera notch and the home bar. */
+@media(display-mode:standalone),(display-mode:fullscreen){body{box-sizing:border-box;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}}

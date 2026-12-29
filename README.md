@@ -16,6 +16,8 @@ Task progress saves to the browser. Use Controls to restart Christmas Eve.
 
 Run locally with `python3 -m http.server 8000 --bind 127.0.0.1` and open [localhost:8000](http://127.0.0.1:8000). The game requires WebGL 2. The Three.js engine is bundled under its MIT license in `vendor`.
 
+The game can go on the home screen of a phone or tablet (Add to Home Screen or Install in the browser menu) and then opens without the browser around it. `manifest.webmanifest` describes it; the icons in `icons/` are cut from `christmas.jpg`. It still needs a connection to load.
+
 ## The pictures
 
 There are no shadow maps and no lights to work out while you play. A set of Node scripts in `art/` models the cats, cottages, trees and snow, works out the evening sun, the lamps and the soft shade once, and writes the result to `assets/`. The game then only draws it, which is what keeps it smooth on a tablet without WebGPU. Every model has lighter copies, made as the game loads; `detail.js` picks one by its size on the screen.
@@ -23,6 +25,10 @@ There are no shadow maps and no lights to work out while you play. A set of Node
 Needles, leaves and grass (`foliage.js`) grow near the camera and thin out with distance. `detail.js` holds one range for all these distances: the game shortens it by itself on a device that cannot keep up, and lengthens it again when it can. One wind (`wind.js`) moves them all, along with loose leaves, drifting snow and chimney smoke; it stops when the system asks for reduced motion. Footprints (`imprints.js`) are normal and depth maps that light the snow again, so they read as dents.
 
 Every surface is physically based. `matter-kinds.js` lists fifteen materials with their roughness, metal and sheen, `art/matter.mjs` draws the relief, tone and roughness of each, and `matter.js` lets the sun, the sky or the room fall on them. A model carries the material of every corner, chosen by the name of its part. On a tablet this reaches only the things nearby.
+
+On a device with the power for it, `post.js` finishes each frame: smooth edges, glow around lamps, rays of the low sun, soft shade in corners and balanced colours. `mirror.js` draws the village once more for the ice. Lit windows show a room behind the glass.
+
+Every costly effect has a switch in `effects.js`, and the game works the switches by itself. When frames take too long it turns off one effect after the other, then shortens the distances, then lowers the resolution. When there is time to spare it brings them back, and does not try again what made it slow. A new costly effect needs a place in that list, and must cost nothing while its `value` is 0.
 
 What stays in place has its shadow in `assets/snow.jpg`. Place new things in `yard.js`, so that the game and `art/ground.mjs` both know them. What moves or comes and goes throws its shadow through `shadows.js`. `spray.js` holds the snow that flies when a cat runs through a mound.
 
