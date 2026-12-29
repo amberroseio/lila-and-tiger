@@ -1,12 +1,12 @@
 import * as THREE from './vendor/three.module.min.js';
-import { makeCat, shape } from './cats.js?v=14';
+import { makeCat, shape } from './cats.js?v=15';
 import { loadCatPortraits } from './cat-portraits.js?v=8';
-import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, frozenLake, lakeEdge, walkable } from './village.js?v=14';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, frozenLake, lakeEdge, walkable } from './village.js?v=15';
 import { courses, sampleSegment } from './runner-course.js?v=13';
-import { addLanternHalos, nearChasePath, plantWinterVerge } from './winter-scenery.js?v=14';
+import { addLanternHalos, nearChasePath, plantWinterVerge } from './winter-scenery.js?v=15';
 import { noise } from './noise.js';
-import { makeCottage, animateHearths } from './cottages.js?v=14';
-import { plantEvergreens } from './evergreens.js?v=14';
+import { makeCottage, animateHearths } from './cottages.js?v=15';
+import { plantEvergreens } from './evergreens.js?v=15';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -218,6 +218,7 @@ export async function createWorld(host, season = christmas) {
   cover.castShadow = cheeseWedge.castShadow = false;
   const snow = winterParticles(scene, season.snowfall, lowPower);
   const canopySnow = makeCanopySnow(scene, lowPower);
+  const digSnow = makeDigSnow(scene, lowPower);
   const projection = new THREE.Vector3();
   const picking = new THREE.Raycaster();
   const clickPoint = new THREE.Vector2();
@@ -308,7 +309,7 @@ export async function createWorld(host, season = christmas) {
       }
       const flicker = reduced ? 0 : Math.sin(time * 13) * 1.7 + Math.sin(time * 43) * .9;
       hearthLight.intensity = inside && !upper ? 9.7 + flicker : 0;
-      lila.pose(player, time, player.moving, reduced, state.groom?.age ?? null);
+      lila.pose(player, time, player.moving, reduced, state.groom?.age ?? null, state.digSnow ? time - state.digSnow.start : null);
       girl.root.visible = visibleRooms.has(marleyHouse);
       girl.wave.rotation.z = state.called && !finished && !reduced ? -.83 + Math.sin(time * 7) * .35 : -.15;
       for (const { resident, model } of people) {
@@ -399,6 +400,7 @@ export async function createWorld(host, season = christmas) {
       cameraReady = true;
       snow(reduced ? 0 : dt, time);
       canopySnow(state.treeSnow, time, reduced);
+      digSnow(state.digSnow, time, reduced);
       renderer.render(scene, camera);
     },
     setSearchHighlight(point) {
@@ -989,5 +991,35 @@ function makeCanopySnow(scene, lowPower) {
       points[i * 3 + 2] = z + Math.sin(angle) * spread;
     }
     attribute.needsUpdate = true;
+  };
+}
+
+function makeDigSnow(scene, lowPower) {
+  const count = lowPower ? 19 : 36;
+  const positions = new Float32Array(count * 3);
+  const geometry = new THREE.BufferGeometry();
+  const position = new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('position', position);
+  const material = new THREE.PointsMaterial({ color: '#ffffff', size: .13, opacity: .9, transparent: true, depthWrite: false });
+  const cloud = new THREE.Points(geometry, material);
+  cloud.frustumCulled = false;
+  cloud.visible = false;
+  scene.add(cloud);
+  return (burst, time, reduced) => {
+    const age = burst ? time - burst.start : Infinity;
+    cloud.visible = age >= 0 && age < .50;
+    if (!cloud.visible) return;
+    const length = reduced ? Math.min(10, count) : count;
+    geometry.setDrawRange(0, length);
+    material.opacity = .95 * (1 - age / .50);
+    const sin = Math.sin(burst.facing), cos = Math.cos(burst.facing);
+    for (let i = 0; i < length; i++) {
+      const spread = (noise(i, 42) - .5) * (.35 + age * 3);
+      const forward = .53 - age * (.40 + noise(i, 56) * 2.6);
+      positions[i * 3] = burst.x + spread * cos - forward * sin;
+      positions[i * 3 + 1] = burst.y + Math.max(.035, .07 + age * (1.6 + noise(i, 61) * 3.3) - 6.3 * age * age);
+      positions[i * 3 + 2] = burst.z - spread * sin - forward * cos;
+    }
+    position.needsUpdate = true;
   };
 }

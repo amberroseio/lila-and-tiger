@@ -273,7 +273,7 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
 
   return {
     root,
-    pose(actor, time, moving, reduced, groomAge = null) {
+    pose(actor, time, moving, reduced, groomAge = null, digAge = null) {
       root.position.set(actor.x, actor.y, actor.z);
       root.rotation.y = actor.facing;
       const beat = (actor.steps || 0) * 7.4;
@@ -296,6 +296,18 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
       head.rotation.y = actor.portrait ? Math.sin(time * .8) * .032 : moving ? Math.sin(beat * .48) * .027 : Math.sin(time * 1.04) * .18;
       head.rotation.z = 0;
       if (tongue) tongue.visible = false;
+      if (digAge !== null && digAge < .35 && !jumping) {
+        const envelope = Math.sin(digAge / .35 * Math.PI);
+        body.position.y -= .09 * envelope;
+        head.rotation.x = -.24 * envelope;
+        if (!reduced) for (const { hip, knee, paw, hind, x } of legs) {
+          if (hind) continue;
+          const stroke = Math.sin(digAge * 23 + (x > 0 ? 1.2 : 0)) * envelope;
+          hip.rotation.x = -.58 - .65 * stroke;
+          knee.rotation.x = .55 + .45 * stroke;
+          paw.rotation.x = -.28 * stroke;
+        }
+      }
       if (groomAge === null || groomAge < .26) return;
       const nuzzle = THREE.MathUtils.smoothstep(groomAge, 1.52, 1.90) *
         (1 - THREE.MathUtils.smoothstep(groomAge, 2.35, 2.65));

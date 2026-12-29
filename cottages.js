@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
-import { shape } from './cats.js?v=14';
-import { cottageFloor, cottageWalls, cottageFurniture, cottageStairs, upperFloorPanels, upperFurniture, doorwayWidth, doorwayHeight, wallHeight, upperWallHeight, wallDepth } from './village.js?v=14';
+import { shape } from './cats.js?v=15';
+import { cottageFloor, cottageWalls, cottageFurniture, cottageStairs, upperFloorPanels, upperFurniture, doorwayWidth, doorwayHeight, wallHeight, upperWallHeight, wallDepth } from './village.js?v=15';
 import { noise } from './noise.js';
 
 const box = new THREE.BoxGeometry();

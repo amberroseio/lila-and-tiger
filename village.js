@@ -16,7 +16,6 @@ export const cottageResidents = cottages.filter(cottage => cottage.id !== 'marle
   cottage,
   ...cottagePoint(cottage, 2.35, cottage.d / 2 - 1.22),
   facing: cottage.turn + .45,
-  shoo: ['mango', 'lil', 'west', 'east'].includes(cottage.id),
   sweater: ['#697f70', '#a05a5d', '#5c7691', '#aa765a', '#796287', '#67837e'][index],
   skin: ['#e0ad88', '#ac7555', '#d7a682', '#bd8768', '#edbc92', '#80573f'][index],
   hair: ['#7a4f3b', '#393239', '#514138', '#a26946', '#76695f', '#3d3031'][index]
@@ -340,7 +339,7 @@ export const errands = [
     id: 'card', title: 'Lilly’s Christmas card', item: 'card', action: 'Pick up Lilly’s card',
     pickup: houseSpot('lil', -4.98, -.40, .875, 'On Lilly’s sofa'),
     delivery: houseSpot('marley', -.70, 1.40, 0, 'Marley’s sitting room'),
-    deliveryAction: 'Leave the card for Marley', done: 'Marley’s Christmas card is waiting in the sitting room.'
+    deliveryAction: 'Give the card to Marley', done: 'Marley smiles and opens Lilly’s Christmas card.'
   },
   {
     id: 'spool', title: 'A spool for Mango', item: 'spool', action: 'Pick up Mango’s spool',
