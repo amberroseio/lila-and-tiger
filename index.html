@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#121c24">
   <title>Lila &amp; Tiger — Christmas in Lantern Hollow</title>
   <link rel="stylesheet" href="./base.css">
-  <link rel="stylesheet" href="./winter.css?v=13">
+  <link rel="stylesheet" href="./winter.css?v=14">
 </head>
 <body>
   <header class="topbar">
@@ -35,6 +35,7 @@
     <div id="edge-arrow" class="edge-arrow" aria-hidden="true" hidden></div>
     <button class="chase-menu" id="chase-menu" type="button" hidden>Chase menu</button>
     <div id="runner-cue" class="runner-cue" hidden><strong></strong><span></span></div>
+    <div class="item-highlight" id="item-highlight" aria-hidden="true" hidden></div>
     <div class="waypoint" id="waypoint" aria-hidden="true" hidden><span class="waypoint-point"></span><strong></strong><small></small></div>
     <div class="toast" id="toast" role="status" hidden><div id="toast-type"></div><strong id="toast-title"></strong><p id="toast-copy"></p></div>
     <button class="mini" id="mini-button" aria-label="Open village map" hidden>
@@ -76,6 +77,7 @@
     <div class="runner-tip">Swipe left or right to turn · Swipe up to jump</div>
     <div class="touch-tip">Drag left stick to move · Swipe the scene to look</div>
     <div class="footer-actions">
+      <button class="text-button" id="sound-button" type="button" aria-pressed="true">Sound on</button>
       <button class="text-button" id="portrait-button" aria-controls="portrait-controls" aria-expanded="false" hidden>Cat faces <kbd>F</kbd></button>
       <button class="text-button" id="help-button">Controls <span aria-hidden="true">↗</span></button>
     </div>
@@ -84,6 +86,6 @@
     <div class="panel-header"><div><div class="eyebrow">LANTERN HOLLOW</div><h2 id="panel-title"></h2></div><button id="close-panel" class="close" aria-label="Close panel">×</button></div>
     <div id="panel-body"></div>
   </dialog>
-  <script type="module" src="./game.js?v=13"></script>
+  <script type="module" src="./game.js?v=14"></script>
 </body>
 </html>

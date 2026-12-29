@@ -12,6 +12,16 @@ export const cottages = [
   { id: 'east', name: 'Garden Cottage', x: 20, z: 25, w: 12, d: 10, wall: '#c39c89', trim: '#5b3b38', roof: '#3f4d5a', turn: Math.PI, furnishing: '#806556' }
 ];
 
+export const cottageResidents = cottages.filter(cottage => cottage.id !== 'marley').map((cottage, index) => ({
+  cottage,
+  ...cottagePoint(cottage, 2.35, cottage.d / 2 - 1.22),
+  facing: cottage.turn + .45,
+  shoo: ['mango', 'lil', 'west', 'east'].includes(cottage.id),
+  sweater: ['#697f70', '#a05a5d', '#5c7691', '#aa765a', '#796287', '#67837e'][index],
+  skin: ['#e0ad88', '#ac7555', '#d7a682', '#bd8768', '#edbc92', '#80573f'][index],
+  hair: ['#7a4f3b', '#393239', '#514138', '#a26946', '#76695f', '#3d3031'][index]
+}));
+
 export const frozenLake = { id: 'frozen-lake', name: 'Frozen Lake', x: 1.5, z: 7, rx: 8.45, rz: 7.45, y: .88 };
 export const villageFirs = [
   [-8, 12, 8.1], [-12, -13, 6.4], [-10, -18, 6], [-12, -23, 7.1], [-12, -34, 6.1],
@@ -161,17 +171,24 @@ function upstairsTask(id, cottageId, name, decoration, task, tempting, mishap, p
   return {
     id, cottage, name, decoration, task, tempting, mishap, praise,
     ...cottagePoint(cottage, -1.24, .52),
-    y: cottageFloor(cottage) + wallHeight
+    y: cottageFloor(cottage) + wallHeight, upstairs: true
   };
 }
 
 export const houseTasks = [
-  upstairsTask('mango-yarn', 'mango', 'Mango’s yarn', 'yarn', 'Wind up the yarn',
-    'Tiger is after Mango’s yarn!', 'Tiger unrolled yarn across the upstairs rug.', 'The yarn is back in Mango’s basket.'),
+  upstairsTask('mango-yarn', 'mango', 'Mango’s ball of yarn', 'yarn', 'Wind up the loose yarn',
+    'Look for the ball of yarn in Mango’s basket upstairs.', 'Tiger pulled the yarn across the upstairs rug.', 'The ball of yarn is back in Mango’s basket.'),
   upstairsTask('lil-ribbon', 'lil', 'Lilly’s ribbon', 'ribbon', 'Roll up the ribbon',
     'Tiger is pulling on Lilly’s ribbon!', 'Tiger dragged the ribbon out of the gift box.', 'Lilly’s ribbon is rolled up and ready to use.'),
   upstairsTask('scrappy-cushions', 'scrappy', 'Scrappy’s cushions', 'cushions', 'Stack the cushions',
-    'Tiger is pouncing on Scrappy’s cushions!', 'Tiger sent the upstairs cushions flying.', 'The cushions are back in their pile.')
+    'Tiger is pouncing on Scrappy’s cushions!', 'Tiger sent the upstairs cushions flying.', 'The cushions are back in their pile.'),
+  ...cottages.map((cottage, index) => ({
+    id: cottage.id + '-plant', cottage, name: 'Potted plant', decoration: 'plant', upstairs: false,
+    ...cottagePoint(cottage, -2.24, cottage.d / 2 - 1.26),
+    y: cottageFloor(cottage), pot: ['#c6866e', '#789e91', '#c78379', '#c29869', '#9b86aa', '#c97d64', '#75999e'][index],
+    task: 'Put the plant back', tempting: 'Tiger is about to tip the plant by the front door!',
+    mishap: 'Tiger knocked over the plant.', praise: 'The plant is upright again.'
+  }))
 ];
 
 export const roads = [

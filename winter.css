@@ -192,3 +192,7 @@
 .touch-layout .runner-active+.footer .runner-tip{display:block;font-size:11px;line-height:1.3}
 .chase-menu{position:absolute;top:13px;right:13px;z-index:3;min-height:44px;padding:6px 13px;border-radius:9px;background:#14212af2;color:#fff4dc}
 .portrait-mode .chase-menu{display:none!important}
+.touch-layout #sound-button{min-width:64px;justify-content:center;padding-inline:4px}
+.item-highlight{position:absolute;z-index:1;transform:translate(-50%,-58%);border:1px solid #fff0c8;border-radius:12px;padding:4px 9px;background:#352b23ec;color:#ffedbe;font:750 12px/1.2 var(--sans);pointer-events:none;white-space:nowrap}
+.portrait-mode .item-highlight{display:none!important}
+.grooming-active :is(.compass,.route-hint,.waypoint,.edge-arrow,.touch-controls,.mini){visibility:hidden}

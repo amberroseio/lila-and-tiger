@@ -268,10 +268,12 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
     whiskers(head, new THREE.Color(tuxedo ? '#dedde0' : '#ded0bc'));
   }
   if (santa) makeSantaHat(head, light);
+  const tongue = santa ? shape(head, sphere, '#d88899', 0, -.108, -.35, .025, .016, .055) : null;
+  if (tongue) tongue.castShadow = false;
 
   return {
     root,
-    pose(actor, time, moving, reduced) {
+    pose(actor, time, moving, reduced, groomAge = null) {
       root.position.set(actor.x, actor.y, actor.z);
       root.rotation.y = actor.facing;
       const beat = (actor.steps || 0) * 7.4;
@@ -292,6 +294,27 @@ export function makeCat(scene, { coat, bib, stripe, size = 1, tuxedo = false, sa
       tailBase.rotation.x = moving ? .23 : .02 + Math.sin(time * 1.6) * .10;
       head.rotation.x = actor.sniff ? .35 : Math.sin(time * 1.68) * .032;
       head.rotation.y = actor.portrait ? Math.sin(time * .8) * .032 : moving ? Math.sin(beat * .48) * .027 : Math.sin(time * 1.04) * .18;
+      head.rotation.z = 0;
+      if (tongue) tongue.visible = false;
+      if (groomAge === null || groomAge < .26) return;
+      const nuzzle = THREE.MathUtils.smoothstep(groomAge, 1.52, 1.90) *
+        (1 - THREE.MathUtils.smoothstep(groomAge, 2.35, 2.65));
+      const lickAge = groomAge - .43;
+      const lick = lickAge > 0 && lickAge < 1.05 ? Math.max(0, Math.sin(lickAge * Math.PI * 5.7)) : 0;
+      if (tongue) {
+        const contact = THREE.MathUtils.smoothstep(groomAge, .28, .55);
+        body.position.y -= contact * .072;
+        head.rotation.x = -contact * .36 + lick * .15;
+        head.rotation.y = nuzzle * .21;
+        head.rotation.z = -.21 * nuzzle;
+        tongue.visible = lick > .27;
+        tongue.position.z = -.335 - lick * .058;
+      } else if (kitten) {
+        head.rotation.x = .16 * nuzzle;
+        head.rotation.y = -.28 - nuzzle * .35;
+        head.rotation.z = .14 * nuzzle;
+        tailBase.rotation.z *= .37;
+      }
     }
   };
 }

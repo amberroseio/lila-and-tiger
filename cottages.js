@@ -1,11 +1,11 @@
 import * as THREE from './vendor/three.module.min.js';
-import { shape } from './cats.js?v=10';
-import { cottageFloor, cottageWalls, cottageFurniture, cottageStairs, upperFloorPanels, upperFurniture, doorwayWidth, doorwayHeight, wallHeight, upperWallHeight, wallDepth } from './village.js?v=12';
+import { shape } from './cats.js?v=14';
+import { cottageFloor, cottageWalls, cottageFurniture, cottageStairs, upperFloorPanels, upperFurniture, doorwayWidth, doorwayHeight, wallHeight, upperWallHeight, wallDepth } from './village.js?v=14';
 import { noise } from './noise.js';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 18, 12);
-const boards = new THREE.MeshStandardMaterial({ color: '#826047', roughness: .89, bumpScale: .04 });
+const boards = new THREE.MeshStandardMaterial({ color: '#cca582', roughness: .89, bumpScale: .033 });
 const canvas = document.createElement('canvas');
 canvas.width = canvas.height = 512;
 const ink = canvas.getContext('2d');
@@ -107,24 +107,25 @@ function furnishings(group, c) {
   const [hearth, bench, table, cabinet] = cottageFurniture(c);
   fireplace(group, c, hearth);
 
-  wood(group, 0, .012, .38, 3.25, .04, 4.0, '#593844');
-  wood(group, 0, .036, .38, 3.00, .025, 3.74, '#9c6355');
-  wood(group, 0, .051, .38, 2.70, .016, 3.45, '#694750');
+  shape(group, rounded, '#8e9e96', 0, .036, .38, 3.45, .045, 4.02);
+  shape(group, rounded, '#e6d0a4', 0, .057, .38, 3.24, .018, 3.80);
+  shape(group, rounded, '#aab7a4', 0, .067, .38, 3.06, .016, 3.61);
   for (const x of [-1.05, 0, 1.05]) {
     for (const z of [-.65, .38, 1.42]) {
-      const tile = wood(group, x, .061, z, .39, .012, .39, '#a98b71');
+      const tile = wood(group, x, .061, z, .39, .012, .39, '#eadabb');
       tile.rotation.y = Math.PI / 4;
     }
   }
 
   sofa(group, c, bench);
-  wood(group, table.x, 1.12, table.z, table.w, .16, table.d, '#906b51');
+  shape(group, rounded, '#e3c3a2', table.x, 1.12, table.z, table.w, .16, table.d);
   wood(group, table.x, 1.21, table.z, .69, .037, table.d + .08, c.furnishing);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) wood(group, table.x + sx * .92, .55, table.z + sz * .77, .15, 1.07, .15, c.trim);
   for (const x of [-.73, .73]) shape(group, sphere, '#d8c9b1', table.x + x, 1.23, table.z, .24, .037, .24);
   for (const z of [-.22, .21]) wood(group, table.x, 1.37, table.z + z, .10, .30, .10, '#e6d5b0');
-  wood(group, cabinet.x, .79, cabinet.z, cabinet.w, 1.50, cabinet.d, '#725243');
-  wood(group, cabinet.x, 1.58, cabinet.z, cabinet.w + .14, .12, cabinet.d + .10, c.trim);
+  shape(group, rounded, '#77958b', cabinet.x, .79, cabinet.z, cabinet.w, 1.50, cabinet.d);
+  shape(group, rounded, '#d5af87', cabinet.x, 1.58, cabinet.z, cabinet.w + .14, .12, cabinet.d + .10);
+  shelfPlant(group, cabinet.x + .69, 1.64, cabinet.z + .03, .79, '#ca7f65');
   for (const x of [-.62, .62]) shape(group, sphere, '#aa8052', cabinet.x + x, .92, cabinet.z + .5, .061, .061, .061);
   for (let i = 0; i < 6; i++) wood(group, cabinet.x - .63 + i * .24, 1.79, cabinet.z, .17, .34 + (i % 3) * .07, .35, [c.furnishing, '#af916d', '#535d5d'][i % 3]);
 }
@@ -165,6 +166,13 @@ export function makeCottage(scene, c) {
   for (const h of [.36, 1.86, 2.56]) wood(door, .56, h, .07, 1.14, .105, .07, '#775b4a');
   shape(door, sphere, '#b69557', 1.02, 1.22, .11, .052, .052, .052);
   wood(group, 0, .022, front + .38, doorwayWidth + .22, .13, .88, '#b6bac0');
+  const wreath = shape(group, wreathRing, '#739575', 0, doorwayHeight + .56, front + .22, 1, 1, 1);
+  wreath.castShadow = false;
+  shape(group, rounded, '#bf6561', 0, doorwayHeight + .40, front + .33, .21, .10, .08);
+  for (const side of [-1, 1]) {
+    shape(group, rounded, '#b87d69', side * c.w * .315, 1.18, front + .36, 1.79, .23, .42);
+    for (const offset of [-.57, 0, .57]) shelfPlant(group, side * c.w * .315 + offset, 1.27, front + .45, .44, '#c3967e');
+  }
   for (let i = 0; i < 7; i++) {
     const x = (i - 3) * .33;
     const trim = shape(group, sphere, '#365a4e', x, doorwayHeight + .08 - Math.abs(i - 3) * .043, front + .32, .27, .13, .12);
@@ -178,6 +186,7 @@ export function makeCottage(scene, c) {
   for (let i = 0; i < 5; i++) wood(interior, -c.w / 2 + .313, 1.81 + noise(i, 47) * .45,
     -.98 + i * .23, .02, .32 + noise(i, 58) * .18, .14, i % 2 === 0 ? '#495a60' : '#a9a2a1');
   furnishings(interior, c);
+  roomFinishes(interior, c);
   shape(interior, sphere, '#ecc389', .56, 2.99, .1, .22, .13, .22).material = amber;
   wood(interior, .56, 3.31, .1, .052, .83, .05, iron);
   batchStatic(group);
@@ -221,6 +230,63 @@ for (let i = 0; i < corners.count; i++) {
   corners.setXYZ(i, point.x, point.y, point.z);
 }
 rounded.computeVertexNormals();
+const wreathRing = new THREE.TorusGeometry(.23, .068, 6, 18);
+const pottery = new THREE.CylinderGeometry(.145, .10, .23, 8);
+const leafGeometry = new THREE.SphereGeometry(1, 7, 5);
+const archProfile = new THREE.Shape();
+archProfile.moveTo(-.5, -.57);
+archProfile.lineTo(.5, -.57);
+archProfile.lineTo(.5, .10);
+archProfile.absarc(0, .10, .5, 0, Math.PI, false);
+archProfile.lineTo(-.5, -.57);
+const arch = new THREE.ShapeGeometry(archProfile);
+
+function shelfPlant(group, x, y, z, size, color) {
+  const pot = shape(group, pottery, color, x, y + .10 * size, z, size, size, size);
+  pot.castShadow = false;
+  for (let i = 0; i < 5; i++) {
+    const angle = i * 2.39;
+    const leaf = shape(group, leafGeometry, i % 2 ? '#80a278' : '#55785a',
+      x + Math.cos(angle) * size * .103, y + size * (.31 + .04 * i), z + Math.sin(angle) * size * .103,
+      .059 * size, .218 * size, .038 * size);
+    leaf.rotation.set(.32, angle, -.43);
+    leaf.castShadow = false;
+  }
+}
+
+function roomFinishes(room, c) {
+  const wallColor = '#e5cdb5', rail = '#d5a986', front = c.d / 2;
+  for (const level of [0, wallHeight]) {
+    const height = level ? upperWallHeight : wallHeight;
+    for (const wall of cottageWalls(c)) {
+      const side = wall.w < .5;
+      const x = side ? wall.x - Math.sign(wall.x) * .175 : wall.x;
+      const z = side ? wall.z : wall.z - Math.sign(wall.z) * .175;
+      const w = side ? .02 : wall.w - .05, d = side ? wall.d - .05 : .02;
+      wood(room, x, level + height / 2, z, w, height - .29, d, wallColor);
+      wood(room, x * (side ? .998 : 1), level + .89, z * (side ? 1 : .998), w + .023, .09, d + .023, rail);
+    }
+    for (const side of [-1, 1]) {
+      if (!level) {
+        const shade = new THREE.Group();
+        shade.position.set(side * c.w * .315, 2.07, front - .235);
+        shade.rotation.y = Math.PI;
+        room.add(shade);
+        shape(shade, arch, '#faf0da', 0, 0, 0, 1.52, 1.55, 1);
+        shape(shade, arch, '#deb17e', 0, .02, .011, 1.35, 1.36, 1);
+        for (const x of [-.50, 0, .50]) wood(shade, x, -.04, .025, .047, 1.09, .039, '#fff0d4');
+        wood(shade, 0, -.25, .025, 1.46, .052, .04, '#fff0d4');
+      }
+    }
+  }
+  const back = -c.d / 2 + .22;
+  for (const [x, y, tones] of [[-3.1, 1.74, ['#c78b6b', '#dad19f']], [-3.1, 2.39, ['#84a898', '#d2917a']]]) {
+    shape(room, rounded, '#c49572', x, y, back + .13, 1.22, .095, .37);
+    shelfPlant(room, x - .23, y + .05, back + .16, .62, tones[0]);
+    shelfPlant(room, x + .24, y + .05, back + .16, .48, tones[1]);
+  }
+}
+
 const logGeometry = new THREE.CylinderGeometry(.091, .106, .78, 11);
 const fireTime = { value: 0 };
 const flames = new THREE.ShaderMaterial({
@@ -316,7 +382,7 @@ function fireplace(group, c, hearth) {
 }
 
 function sofa(group, c, bench) {
-  const fabric = c.furnishing;
+  const fabric = '#' + new THREE.Color(c.furnishing).lerp(new THREE.Color('#ddaa96'), .34).getHexString();
   const piping = new THREE.Color(fabric).lerp(new THREE.Color('#e5c6a5'), .24);
   const pipingHex = '#' + piping.getHexString();
   for (const side of [-1, 1]) for (const end of [-1, 1]) {
@@ -459,10 +525,10 @@ function upperRooms(group, c) {
   wood(room, bed.x, .70, bed.z - 1.25, bed.w * .95, 1.21, .14, c.trim);
   textile(room, bed.x, .745, bed.z + .19, bed.w * .94, 1.80, c.furnishing, '#d0ac7d', Math.PI / 2);
   for (const side of [-1, 1]) shape(room, rounded, '#f0e1ce', bed.x + side * .43, .79, bed.z - .84, .73, .19, .46);
-  shape(room, rounded, '#87664d', wardrobe.x, 1.02, wardrobe.z, wardrobe.w, 2.03, wardrobe.d);
+  shape(room, rounded, '#94ad9d', wardrobe.x, 1.02, wardrobe.z, wardrobe.w, 2.03, wardrobe.d);
   for (const side of [-1, 1]) {
-    wood(room, wardrobe.x + side * .39, 1.04, wardrobe.z + .485, .731, 1.62, .088, '#977458');
-    wood(room, wardrobe.x + side * .39, 1.04, wardrobe.z + .534, .555, 1.38, .035, '#87624d');
+    wood(room, wardrobe.x + side * .39, 1.04, wardrobe.z + .485, .731, 1.62, .088, '#b3c4aa');
+    wood(room, wardrobe.x + side * .39, 1.04, wardrobe.z + .534, .555, 1.38, .035, '#9db49f');
     shape(room, sphere, '#d6a86b', wardrobe.x + side * .15, 1.02, wardrobe.z + .61, .048, .048, .048);
   }
   shape(room, rounded, '#765343', chest.x, .38, chest.z, chest.w, .76, chest.d);

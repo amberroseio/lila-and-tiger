@@ -1,12 +1,12 @@
 import * as THREE from './vendor/three.module.min.js';
-import { makeCat, shape } from './cats.js?v=10';
+import { makeCat, shape } from './cats.js?v=14';
 import { loadCatPortraits } from './cat-portraits.js?v=8';
-import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, frozenLake, lakeEdge, walkable } from './village.js?v=12';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, frozenLake, lakeEdge, walkable } from './village.js?v=14';
 import { courses, sampleSegment } from './runner-course.js?v=13';
-import { addLanternHalos, nearChasePath, plantWinterVerge } from './winter-scenery.js?v=13';
+import { addLanternHalos, nearChasePath, plantWinterVerge } from './winter-scenery.js?v=14';
 import { noise } from './noise.js';
-import { makeCottage, animateHearths } from './cottages.js?v=12';
-import { plantEvergreens } from './evergreens.js?v=12';
+import { makeCottage, animateHearths } from './cottages.js?v=14';
+import { plantEvergreens } from './evergreens.js?v=14';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -136,7 +136,7 @@ export async function createWorld(host, season = christmas) {
     const fireplace = cottagePoint(c, hearth.x, hearth.z + .6);
     return { cottage: c, interior, door, fireplace, floor: cottageFloor(c) };
   });
-  const roomLight = new THREE.PointLight('#ffd1a2', 38, 11.5, 2);
+  const roomLight = new THREE.PointLight('#ffe3be', 45, 12.5, 2);
   roomLight.position.set(0, -20, 0);
   const hearthLight = new THREE.PointLight('#ff8b46', 0, 6.1, 2);
   hearthLight.position.set(0, -20, 0);
@@ -157,6 +157,11 @@ export async function createWorld(host, season = christmas) {
   const lila = makeCat(scene, { portrait: 'lila', coat: '#21232d', bib: '#f3efeb', tuxedo: true, santa: true });
   const tiger = makeCat(scene, { portrait: 'tiger', coat: '#756253', bib: '#c6b49d', stripe: '#362e2e', eyes: '#879a84', size: .66 });
   const girl = marley(scene);
+  const people = cottageResidents.map(resident => ({ resident, model: marley(scene, resident) }));
+  const searchRing = new THREE.Mesh(new THREE.RingGeometry(.43, .50, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ffe198', transparent: true, opacity: .94, depthWrite: false }));
+  searchRing.visible = false;
+  scene.add(searchRing);
   const marleyHouse = cottageAt(home.x, home.z);
   const visibleRooms = new Set();
   const mouseModels = mice.map(() => smallAnimal(scene));
@@ -223,7 +228,7 @@ export async function createWorld(host, season = christmas) {
   const portraitCamera = new THREE.PerspectiveCamera(32, 1, .04, 20);
   let cameraReady = false;
   let indoorLightIntensity = 0;
-  let runnerBlend = 0;
+  let runnerBlend = 0, groomBlend = 0;
   let samplingTime = 0;
   let sampleCount = 0;
   let fastWindows = 0;
@@ -291,7 +296,7 @@ export async function createWorld(host, season = christmas) {
       const upper = upstairs(inside, player.y);
       const stairs = onStairway(inside, player.x, player.z);
       const hide = state.snowHide;
-      indoorLightIntensity = THREE.MathUtils.lerp(indoorLightIntensity, inside ? 37 : 0, Math.min(1, dt * 8));
+      indoorLightIntensity = THREE.MathUtils.lerp(indoorLightIntensity, inside ? 45 : 0, Math.min(1, dt * 8));
       roomLight.intensity = indoorLightIntensity;
       animateHearths(reduced ? 0 : time);
       if (inside) {
@@ -303,9 +308,19 @@ export async function createWorld(host, season = christmas) {
       }
       const flicker = reduced ? 0 : Math.sin(time * 13) * 1.7 + Math.sin(time * 43) * .9;
       hearthLight.intensity = inside && !upper ? 9.7 + flicker : 0;
-      lila.pose(player, time, player.moving, reduced);
+      lila.pose(player, time, player.moving, reduced, state.groom?.age ?? null);
       girl.root.visible = visibleRooms.has(marleyHouse);
       girl.wave.rotation.z = state.called && !finished && !reduced ? -.83 + Math.sin(time * 7) * .35 : -.15;
+      for (const { resident, model } of people) {
+        model.root.visible = visibleRooms.has(resident.cottage);
+        if (!model.root.visible) continue;
+        const person = state.residentActors[resident.cottage.id];
+        const stride = reduced || !person.moving ? 0 : Math.sin(person.steps * 6.4) * .41;
+        model.root.position.set(person.x, person.y + Math.abs(stride) * .16, person.z);
+        model.root.rotation.y = person.facing;
+        model.wave.rotation.z = state.houseEscort?.resident === resident ? -.98 + stride * .41 : -.16;
+        model.legs.forEach((leg, index) => { leg.rotation.x = index === 0 ? stride : -stride; });
+      }
       mice.forEach((mouse, i) => {
         mouseModels[i].visible = !state.scared.has(mouse.id);
         poseAnimal(mouseModels[i], state.mouseActors[i], time, reduced);
@@ -314,7 +329,7 @@ export async function createWorld(host, season = christmas) {
       if (runnerModel.visible) poseAnimal(runnerModel, state.gardenMouseActor, time, reduced);
       dogModels.forEach((dog, i) => poseAnimal(dog, state.dogActors[i], time, reduced));
       tiger.root.visible = !hide?.hidden;
-      tiger.pose(kitten, time + .6, kitten.moving, reduced);
+      tiger.pose(kitten, time + .6, kitten.moving, reduced, state.groom?.age ?? null);
       if (hide !== displayedHide) {
         displayedHide = hide;
         if (hide) pawTrail.place(hide);
@@ -350,7 +365,12 @@ export async function createWorld(host, season = christmas) {
       cheeseWedge.visible = !cheeseSaved || finished;
       cover.visible = cheeseSaved && !finished;
 
-      const dx = Math.sin(yaw), dz = Math.cos(yaw);
+      groomBlend = reduced ? Number(Boolean(state.groom)) :
+        THREE.MathUtils.lerp(groomBlend, Number(Boolean(state.groom)), Math.min(1, dt * 7));
+      const viewYaw = state.groom?.yaw ?? yaw;
+      const dx = Math.sin(viewYaw), dz = Math.cos(viewYaw);
+      const centerX = THREE.MathUtils.lerp(player.x, (player.x + kitten.x) / 2, groomBlend);
+      const centerZ = THREE.MathUtils.lerp(player.z, (player.z + kitten.z) / 2, groomBlend);
       const viewHeight = state.run ? floorAt(player.x, player.z) : player.y;
       let distance = .36;
       for (const [id, track] of tracks) {
@@ -363,9 +383,9 @@ export async function createWorld(host, season = christmas) {
       }
       const chaseView = state.run && !inside ? 1 : 0;
       runnerBlend = reduced ? chaseView : THREE.MathUtils.lerp(runnerBlend, chaseView, Math.min(1, dt * 5.4));
-      const boom = inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * 1.16;
-      while (distance < boom && walkable(player.x + dx * (distance + .24), player.z + dz * (distance + .24), .13, player.y + 1.2)) distance += .24;
-      const x = player.x + dx * distance, z = player.z + dz * distance;
+      const boom = THREE.MathUtils.lerp(inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * 1.16, 2.96, groomBlend);
+      while (distance < boom && walkable(centerX + dx * (distance + .24), centerZ + dz * (distance + .24), .13, player.y + 1.2)) distance += .24;
+      const x = centerX + dx * distance, z = centerZ + dz * distance;
       let altitude = Math.max(floorAt(x, z) + 1.54, viewHeight + (inside ? 1.56 : 1.86) +
         pitch * distance + runnerBlend * 1.75);
       if (inside && !upper && hasUpperFloor(inside, x, z)) {
@@ -373,13 +393,17 @@ export async function createWorld(host, season = christmas) {
       }
       const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
       camera.position.lerp(projection.set(x, altitude, z), blend);
-      const ahead = 1.6 + runnerBlend * 2.28;
-      camera.lookAt(player.x - dx * ahead, viewHeight + .89 - pitch * .72 + runnerBlend * .22, player.z - dz * ahead);
+      const ahead = (1.6 + runnerBlend * 2.28) * (1 - groomBlend);
+      camera.lookAt(centerX - dx * ahead, viewHeight + .89 - pitch * .72 + runnerBlend * .22 - groomBlend * .26, centerZ - dz * ahead);
       camera.updateMatrixWorld();
       cameraReady = true;
       snow(reduced ? 0 : dt, time);
       canopySnow(state.treeSnow, time, reduced);
       renderer.render(scene, camera);
+    },
+    setSearchHighlight(point) {
+      searchRing.visible = Boolean(point);
+      if (point) searchRing.position.set(point.x, (point.y ?? floorAt(point.x, point.z)) + .047, point.z);
     },
     pickCat(x, y) {
       clickPoint.set(x * 2 - 1, 1 - y * 2);
@@ -436,21 +460,26 @@ export async function createWorld(host, season = christmas) {
   };
 }
 
-function marley(scene) {
-  const group = at(scene, .30, 32.75);
-  const jumper = '#792840', skirt = '#454751', hair = '#c89562', skin = '#edb896';
-  for (const side of [-1, 1]) {
-    shape(group, sphere, '#66758a', side * .15, .34, 0, .12, .33, .11);
-    shape(group, sphere, '#3f2d39', side * .15, .13, -.11, .135, .125, .22);
-  }
+function marley(scene, resident) {
+  const group = at(scene, resident?.x ?? .30, resident?.z ?? 32.75);
+  const jumper = resident?.sweater ?? '#792840', skirt = resident ? '#565661' : '#454751';
+  const hair = resident?.hair ?? '#c89562', skin = resident?.skin ?? '#edb896';
+  const legs = [-1, 1].map(side => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * .15, .64, 0);
+    group.add(pivot);
+    shape(pivot, sphere, '#66758a', 0, -.30, 0, .12, .33, .11);
+    shape(pivot, sphere, '#3f2d39', 0, -.51, -.11, .135, .125, .22);
+    return pivot;
+  });
   shape(group, trunk, skirt, 0, .76, 0, .36, .54, .25);
   shape(group, sphere, jumper, 0, 1.23, 0, .33, .41, .25);
-  shape(group, sphere, '#c3cadf', 0, 1.57, 0, .17, .08, .17);
+  shape(group, sphere, '#e7dcc8', 0, 1.57, 0, .17, .08, .17);
   shape(group, sphere, hair, 0, 1.88, .045, .29, .34, .28);
   shape(group, sphere, skin, 0, 1.81, -.09, .251, .275, .24);
   shape(group, sphere, hair, -.095, 2.00, -.13, .207, .106, .186).rotation.z = -.24;
   for (const side of [-1, 1]) {
-    shape(group, sphere, hair, side * .225, 1.73, .035, .103, .20, .14);
+    if (!resident || resident.cottage.id === 'lil') shape(group, sphere, hair, side * .225, 1.73, .035, .103, .20, .14);
     shape(group, sphere, '#4b3b48', side * .085, 1.85, -.304, .034, .04, .019);
     shape(group, sphere, '#d18a83', side * .132, 1.78, -.297, .036, .02, .017);
   }
@@ -462,8 +491,13 @@ function marley(scene) {
   shape(wave, sphere, skin, 0, -.42, 0, .089, .109, .08);
   shape(group, sphere, jumper, -.32, 1.24, 0, .118, .25, .106).rotation.z = -.18;
   shape(group, sphere, skin, -.36, 1.02, 0, .08, .10, .08);
-  wave.traverse(child => { child.castShadow = false; });
-  return { root: group, wave };
+  if (resident) {
+    group.scale.setScalar(1.15);
+    group.traverse(child => { child.castShadow = false; });
+  } else {
+    wave.traverse(child => { child.castShadow = false; });
+  }
+  return { root: group, wave, legs };
 }
 
 function smallAnimal(scene, dog = false) {
@@ -696,13 +730,33 @@ function portraitLighting() {
 
 function makeMischiefProp(scene, task) {
   const ribbon = task.decoration === 'ribbon';
-  const stand = at(scene, ribbon ? task.x : task.x - .72, ribbon ? task.z : task.z + .42);
+  const stand = at(scene, task.x, task.z);
   stand.position.y = task.y;
   const neat = new THREE.Group(), mess = new THREE.Group();
   stand.add(neat, mess);
   mess.visible = false;
-  const thread = '#b78b61';
-  if (ribbon) {
+  const thread = '#c65d6b';
+  if (task.decoration === 'plant') {
+    for (const group of [neat, mess]) {
+      const urn = new THREE.Group();
+      group.add(urn);
+      const tipped = group === mess;
+      if (tipped) {
+        urn.rotation.z = -Math.PI / 2;
+        urn.position.set(-.22, .24, 0);
+        for (let i = 0; i < 7; i++) shape(group, sphere, '#735044',
+          .27 + noise(i, 37) * .52, .038, (noise(i, 31) - .5) * .62, .06, .038, .062);
+      }
+      shape(urn, trunk, task.pot, 0, .20, 0, .30, .4, .30).rotation.z = Math.PI;
+      shape(urn, sphere, '#6d4d3f', 0, .39, 0, .26, .045, .26);
+      for (let i = 0; i < 6; i++) {
+        const angle = i * 2.4;
+        const leaf = shape(urn, sphere, i % 2 ? '#7d9b73' : '#496c56',
+          Math.cos(angle) * .16, .54 + .055 * (i % 3), Math.sin(angle) * .16, .095, .29, .045);
+        leaf.rotation.set(.40, angle, -.38);
+      }
+    }
+  } else if (ribbon) {
     const roll = new THREE.TorusGeometry(.23, .083, 8, 20);
     const strip = new THREE.BoxGeometry();
     for (const group of [neat, mess]) {
@@ -733,8 +787,8 @@ function makeMischiefProp(scene, task) {
       if (group === mess) container.rotation.z = -.57;
     }
     for (let i = 0; i < 3; i++) {
-      const radius = .13 + .018 * i;
-      const yarn = shape(neat, sphere, [thread,'#c3aa7d','#776953'][i], (i - 1) * .145, .34 + i * .04, (i % 2) * .16 - .08, radius, radius, radius);
+      const radius = i === 1 ? .236 : .134;
+      const yarn = shape(neat, sphere, ['#c3aa7d',thread,'#82a394'][i], (i - 1) * .145, .34 + i * .058, (i % 2) * .16 - .08, radius, radius, radius);
       yarn.rotation.z = .41 * i;
     }
     const trail = new THREE.CatmullRomCurve3([
