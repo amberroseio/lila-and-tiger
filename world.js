@@ -6,7 +6,8 @@ import { courses, sampleSegment } from './runner-course.js?v=13';
 import { addLanternHalos, nearChasePath, plantWinterVerge } from './winter-scenery.js?v=15';
 import { noise } from './noise.js';
 import { makeCottage, animateHearths } from './cottages.js?v=15';
-import { plantEvergreens } from './evergreens.js?v=15';
+import { plantEvergreens } from './evergreens.js?v=16';
+import { addTreeShadows, landscapeHeight } from './winter-look.js?v=16';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -36,15 +37,25 @@ function makeGround(scene, season, lowPower) {
   const base = new THREE.Color(season.snow);
   const path = new THREE.Color(season.path);
   const shade = new THREE.Color();
+  const coolSnow = new THREE.Color('#b3c6d7');
+  const rock = new THREE.Color('#7b8490');
   const colors = [];
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i), z = positions.getZ(i);
-    const distant = Math.max(0, Math.hypot(x, z) - 52);
-    positions.setY(i, floorAt(x, z) + distant * noise(x * .035, z * .035) * .42);
+    const distant = Math.max(Math.abs(x), Math.abs(z));
+    const height = landscapeHeight(x, z);
+    positions.setY(i, height);
     const distance = pathDistance(x, z);
     const strength = 1 - THREE.MathUtils.smoothstep(distance + (noise(x * .85, z * .85) - .5) * .55, .52, 2.6);
-    const drift = noise(x * .31, z * .31), crust = noise(x * .83, z * .83);
-    shade.copy(base).lerp(path, strength * .94).multiplyScalar(.86 + .15 * drift + .10 * crust);
+    const drift = noise(x * .34 + z * .13, z * .41), crust = noise(x * .86, z * .73);
+    const driftShade = THREE.MathUtils.smoothstep(drift, .42, .76) * (1 - strength);
+    shade.copy(base).lerp(coolSnow, .36 * driftShade).lerp(path, strength * .93)
+      .multiplyScalar(.91 + .10 * drift + .08 * crust);
+    if (distant > 47) {
+      const slope = Math.hypot(landscapeHeight(x + 1, z) - height, landscapeHeight(x, z + 1) - height);
+      const exposed = THREE.MathUtils.smoothstep(slope + crust * .24, .46, .90);
+      shade.lerp(rock, exposed * .85 * THREE.MathUtils.smoothstep(distant, 47, 77));
+    }
     colors.push(shade.r, shade.g, shade.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -96,7 +107,7 @@ function winterParticles(scene, enabled, lowPower) {
 export async function createWorld(host, season = christmas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(season.sky);
-  scene.fog = new THREE.FogExp2(season.fog, .014);
+  scene.fog = new THREE.FogExp2('#a6bacd', .0118);
   twilight(scene, season);
   const camera = new THREE.PerspectiveCamera(56, 1, .045, 145);
   const mobile = matchMedia('(pointer: coarse)').matches;
@@ -118,9 +129,9 @@ export async function createWorld(host, season = christmas) {
   renderer.shadowMap.needsUpdate = true;
   host.replaceChildren(renderer.domElement);
 
-  scene.add(new THREE.HemisphereLight(season.ambient, '#5d637b', 1.54));
-  const moon = new THREE.DirectionalLight(season.sun, 1.02);
-  moon.position.set(-24, 39, 23);
+  scene.add(new THREE.HemisphereLight('#c9dafa', '#64778c', 1.48));
+  const moon = new THREE.DirectionalLight('#ffe3bb', 1.43);
+  moon.position.set(-33, 28, 21);
   moon.castShadow = !lowPower;
   moon.shadow.mapSize.setScalar(mobile ? 1024 : 2048);
   Object.assign(moon.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, far: 125 });
@@ -142,6 +153,7 @@ export async function createWorld(host, season = christmas) {
   hearthLight.position.set(0, -20, 0);
   scene.add(roomLight, hearthLight);
   plantEvergreens(scene, mobile || lowPower, lowPower);
+  if (lowPower) addTreeShadows(scene);
   gardenDetails(scene);
   plantWinterVerge(scene, lowPower);
   const tracks = makeRunnerTracks(scene);
@@ -534,7 +546,9 @@ function makeSnowTexture() {
   const tile = ctx.createImageData(128, 128);
   for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
     const i = (y * 128 + x) * 4;
-    const tone = 217 + noise(x * .15, y * .15) * 21 + noise(x * .92, y * .92) * 9 + noise(x, y) * 7;
+    const drift = noise(x * .093 + y * .044, y * .24);
+    const crust = noise(x * .37, y * .51);
+    const tone = 209 + drift * 26 + crust * 13 + noise(x, y) * 7;
     tile.data.set([tone, tone, tone, 255], i);
   }
   ctx.putImageData(tile, 0, 0);
@@ -549,7 +563,7 @@ function twilight(scene, season) {
   const dome = new THREE.Mesh(new THREE.SphereGeometry(125, 32, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: { zenith: { value: new THREE.Color(season.sky) }, horizon: { value: new THREE.Color(season.fog) } },
+    uniforms: { zenith: { value: new THREE.Color('#536f94') }, horizon: { value: new THREE.Color('#b4c4d4') } },
     vertexShader: `
       varying vec3 direction;
       void main() {

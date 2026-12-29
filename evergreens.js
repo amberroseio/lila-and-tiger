@@ -1,13 +1,14 @@
 import * as THREE from './vendor/three.module.min.js';
-import { floorAt, villageFirs } from './village.js?v=15';
+import { villageFirs } from './village.js?v=15';
+import { landscapeHeight } from './winter-look.js?v=16';
 import { noise } from './noise.js';
 
 const up = new THREE.Vector3(0, 1, 0);
 const trunkMaterial = new THREE.MeshStandardMaterial({ color: '#695444', roughness: 1 });
 const crownMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .94 });
 const pineTrunk = new THREE.CylinderGeometry(.30, 1, 1, 7);
-const needles = ['#1d4036', '#245141', '#31594c', '#456b58', '#385e4d'].map(tint => new THREE.Color(tint));
-const snow = ['#a0b7cb', '#c3d4df', '#dce5ec'].map(tint => new THREE.Color(tint));
+const needles = ['#263f39', '#314c3d', '#405a48', '#4b6553', '#3d594a'].map(tint => new THREE.Color(tint));
+const snow = ['#a9bbc9', '#d1dde1', '#f0eee5'].map(tint => new THREE.Color(tint));
 
 function crownGeometry(seed, detailed, lightweight, lowPower) {
   const vertices = [], colors = [];
@@ -47,11 +48,11 @@ function crownGeometry(seed, detailed, lightweight, lowPower) {
         const tint = needles[(twig + branch + level) % needles.length];
         triangle(center, [ridge[0] - dz * side * .25, ridge[1] - shoot * .38, ridge[2] + dx * side * .25], tip, tint, .92);
         triangle(center, [ridge[0] + dz * side * .16, ridge[1], ridge[2] - dx * side * .16], tip, tint, 1.19);
-        if ((twig + branch * 3 + level) % 5 < 2) {
+        if ((twig + branch * 3 + level) % 7 < (detailed ? 4 : 3)) {
           const crust = snow[(twig + branch) % snow.length];
           const peak = [ridge[0], ridge[1] + shoot * .075, ridge[2]];
           const far = [tip[0] * .91 + center[0] * .09, tip[1] + .002, tip[2] * .91 + center[2] * .09];
-          triangle([center[0], center[1] + .012, center[2]], peak, far, crust);
+          triangle([center[0], center[1] + .016, center[2]], peak, far, crust);
           triangle(peak, [ridge[0] + dz * side * .155, ridge[1] - .008, ridge[2] - dx * side * .155], far, crust, .87);
         }
         if (detailed && !lightweight) {
@@ -86,7 +87,7 @@ export function plantEvergreens(scene, lightweight, lowPower) {
   const trunks = new THREE.InstancedMesh(pineTrunk, trunkMaterial, all.length);
   all.forEach((tree, i) => {
     const { x, z, height } = tree;
-    const ground = floorAt(x, z) + Math.max(0, Math.hypot(x, z) - 52) * noise(x * .035, z * .035) * .42;
+    const ground = landscapeHeight(x, z);
     tree.ground = ground;
     dummy.position.set(x, ground + height * .43, z);
     dummy.scale.set(height * .025, height * .86, height * .025);
