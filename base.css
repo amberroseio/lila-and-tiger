@@ -38,12 +38,6 @@ h1 em{color:#f6d6a2;font-weight:400}
 .primary:disabled{opacity:.7;cursor:wait}
 .location-label{position:absolute;bottom:32px;left:30px;display:flex;align-items:center;gap:9px;font:10px var(--mono);font-weight:650;letter-spacing:.12em;text-shadow:0 2px 6px #000;pointer-events:none}
 .location-label span{color:#e4e0cd;border-left:1px solid #c4bea9a1;padding-left:9px}
-.mini{position:absolute;right:28px;bottom:27px;width:206px;background:#17201ae8;border:1px solid #b9b59c64;padding:10px;display:grid;gap:7px;text-align:left;font:9px var(--mono);letter-spacing:.12em;border-radius:4px;box-shadow:0 9px 30px #0004}
-.mini:hover{border-color:var(--accent)}
-.mini canvas{width:100%;height:auto;background:#344034;border:1px solid #92958260;border-radius:2px}
-.mini-heading,.mini-caption{display:flex;justify-content:space-between;align-items:center}
-.mini-heading span{color:var(--accent);font-size:12px}
-.mini-caption{color:#c7c8b7;font-size:8px}
 .footer{height:51px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 26px;color:var(--muted)}
 .control-strip,.control-strip>span{display:flex;align-items:center;gap:5px}
 .control-strip{gap:19px;font-size:11px}
@@ -88,10 +82,9 @@ dialog::backdrop{background:#1015109e;backdrop-filter:blur(3px)}
   .topbar{height:58px;padding:0 11px;gap:6px}.wordmark{font-size:9px;letter-spacing:.08em;gap:5px}.wordmark small{display:none}.brandmark{width:28px;height:28px}.brandmark::before{left:5px;top:10px}.brandmark::after{left:14px;top:12px}
   nav{gap:1px}.nav-button{padding:6px 4px;gap:3px;font-size:11px}.nav-button kbd,.progress-dots{display:none}.progress{font-size:9px}
   #stage{margin:0 5px}.frame{inset:7px}.intro{left:24px;right:19px;top:42%}h1{font-size:clamp(58px,15vw,97px)}.intro p{font-size:13px;max-width:250px;margin:20px 0}.eyebrow{font-size:9px}
-  .mini{width:111px;right:15px;bottom:20px;padding:5px;gap:3px}.mini-caption{font-size:6px}.mini-heading{font-size:8px}
   .location-label{left:16px;bottom:22px;font-size:8px;gap:5px}.location-label span{padding-left:5px}.footer{padding:0 10px;height:44px}.control-strip{gap:7px;font-size:9px}.control-strip kbd{font-size:8px;min-width:13px}.text-button{font-size:10px;padding:4px}.journal-grid{gap:6px}.journal-card h3{font-size:18px}
 }
-@media(max-height:550px){.intro{top:45%}h1{font-size:clamp(48px,11vh,68px);margin:12px 0}.intro p{margin:10px 0}.mini{width:125px}}
+@media(max-height:550px){.intro{top:45%}h1{font-size:clamp(48px,11vh,68px);margin:12px 0}.intro p{margin:10px 0}}
 .footer-actions{display:flex;gap:4px;align-items:center}
 #horse-button kbd{margin:0}
 #horse-button-label{color:inherit}

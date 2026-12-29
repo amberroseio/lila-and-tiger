@@ -1,0 +1,249 @@
+import * as THREE from './vendor/three.module.min.js';
+import { loadModel, geometryOf, picture, thinOf } from './models.js';
+import { lightHere, litMaterial, shadowMaterial, shadeAt, SUN } from './light.js';
+import { cottageAt, floorAt } from './village.js?v=14';
+
+const { min, max, abs, hypot, exp, sin, cos, PI } = Math, smooth = THREE.MathUtils.smoothstep;
+/** Metres of ground that go by in one round of the feet, for a cat of size 1. The clips are made for exactly this. */
+const STRIDE = { Walk: .5625, Trot: 1.15, Run: 2.261 };
+const NECK = 2, HEAD = 3, CHEST = 1, TAIL = 4;
+
+/** Turns and places of all bones at a moment of a clip, added with a weight. */
+class Mover {
+  constructor(motion, bones) {
+    this.motion = motion;
+    this.bones = bones;
+    this.width = motion.count * 4 + motion.movers.length * 3;
+    this.turns = new Float32Array(motion.count * 4);
+    this.places = new Float32Array(motion.movers.length * 3);
+    this.clips = Object.fromEntries(motion.clips.map(c => [c.name, c]));
+  }
+  clear() { this.turns.fill(0); this.places.fill(0); this.total = 0; }
+  add(name, at, weight, once = false) {
+    if (weight < .002) return;
+    const clip = this.clips[name], { keys, count, movers } = this.motion;
+    const f = (once ? max(0, min(.9999, at)) : at - Math.floor(at)) * (clip.frames - 1), i = Math.floor(f), t = f - i;
+    let a = clip.first + i * this.width, b = a + this.width;
+    for (let q = 0; q < count * 4; q += 4, a += 4, b += 4) {
+      const x = keys[a] + (keys[b] - keys[a]) * t, y = keys[a + 1] + (keys[b + 1] - keys[a + 1]) * t;
+      const z = keys[a + 2] + (keys[b + 2] - keys[a + 2]) * t, w = keys[a + 3] + (keys[b + 3] - keys[a + 3]) * t, T = this.turns;
+      const k = (T[q] * x + T[q + 1] * y + T[q + 2] * z + T[q + 3] * w < 0 ? -weight : weight) / 32767;
+      T[q] += x * k; T[q + 1] += y * k; T[q + 2] += z * k; T[q + 3] += w * k;
+    }
+    for (let q = 0; q < movers.length * 3; q++, a++, b++) this.places[q] += (keys[a] + (keys[b] - keys[a]) * t) / 16384 * weight;
+    this.total += weight;
+  }
+  apply() {
+    for (let i = 0; i < this.bones.length; i++) this.bones[i].quaternion.fromArray(this.turns, i * 4).normalize();
+    this.motion.movers.forEach((b, i) => this.bones[b].position.fromArray(this.places, i * 3).divideScalar(this.total));
+  }
+}
+
+const turned = new THREE.Quaternion(), euler = new THREE.Euler();
+function nudge(bone, x, y, z) { bone.quaternion.premultiply(turned.setFromEuler(euler.set(x, y, z, 'YXZ'))); }
+const wrap = a => Math.atan2(sin(a), cos(a));
+
+let roundShadow;
+function underneath() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d'), dark = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+  dark.addColorStop(0, 'rgba(10,18,48,.78)');
+  dark.addColorStop(.45, 'rgba(12,22,56,.42)');
+  dark.addColorStop(1, 'rgba(14,26,64,0)');
+  ctx.fillStyle = dark;
+  ctx.fillRect(0, 0, 64, 64);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 });
+}
+
+const coats = new Map();
+function coat(name, lowPower) {
+  if (!coats.has(name)) coats.set(name, Promise.all([
+    picture(`${name}.jpg`, { color: true, smooth: lowPower ? 2 : 4 }), lowPower ? null : picture(`${name}_n.jpg`)
+  ]));
+  return coats.get(name);
+}
+
+/**
+ * A cat, a dog or a mouse. `scale`: its size. `seat`: 'Sit' or 'Stand' when it has nothing to do; without it, it stands and after a while sits
+ * down, looks about and washes. `long`: it throws a long shadow when the sun reaches it.
+ */
+export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long = false, lowPower = false, seed = 0, light = lightHere(), fine = true } = {}) {
+  const mouse = name === 'mouse';
+  const [model, motion, [map, relief]] = await Promise.all([loadModel(name), loadModel(mouse ? 'mouse_moves' : 'cat_moves'), coat(name, lowPower)]);
+  const root = new THREE.Group(), body = new THREE.Group(), geometry = fine ? geometryOf(model.parts[0]) : thinOf(model.parts[0], mouse ? .05 : .04);
+  const material = litMaterial(light, { map, relief, fur: name === 'lila' ? 1.0 : .75 });
+  const mesh = new THREE.SkinnedMesh(geometry, material);
+  const bones = model.bones.map(b => Object.assign(new THREE.Bone(), { name: b.name }));
+  model.bones.forEach((b, i) => {
+    const from = b.up < 0 ? [0, 0, 0] : model.bones[b.up].at;
+    bones[i].position.set(b.at[0] - from[0], b.at[1] - from[1], b.at[2] - from[2]);
+    (b.up < 0 ? mesh : bones[b.up]).add(bones[i]);
+  });
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(bones));
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .6, 0), 1.35);
+  body.add(mesh);
+  root.add(body);
+  root.scale.setScalar(scale);
+  scene.add(root);
+  roundShadow ??= underneath();
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-PI / 2), roundShadow);
+  blob.scale.set(.80, 1, 1.45);
+  root.add(blob);
+  let cast = null;
+  if (long) {
+    cast = new THREE.SkinnedMesh(thinOf(model.parts[0], .06), shadowMaterial());
+    cast.bind(mesh.skeleton, mesh.bindMatrix);
+    cast.frustumCulled = false;
+    cast.renderOrder = 1;
+    body.add(cast);
+  }
+  let tongue = null;
+  if (name === 'lila') {
+    tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshBasicMaterial({ color: '#c96f80' }));
+    tongue.scale.set(.024, .010, .050);
+    tongue.visible = false;
+    bones[HEAD].add(tongue);
+  }
+
+  const mover = new Mover(motion, bones), weights = { Stand: 1 }, here = { sun: 1, lamp: 0 }, was = { x: 0, y: 0, z: 0, facing: 0 };
+  let last = null, speed = 0, rise = 0, phase = seed * .37, idle = seed * 3, landed = 9, wasDown = true, spin = 0, look = 0, nod = 0, lean = 0, restless = 0;
+  const steps = { phase: 0, speed: 0, down: true, landed: false, running: false };
+
+  function pose(actor, time, { reduced = false, groomAge = null, watch = null, indoors = false, washed = false } = {}) {
+    const dt = last === null ? 0 : max(0, min(.1, time - last)), moved = last === null ? 0 : hypot(actor.x - was.x, actor.z - was.z);
+    const still = reduced && !actor.moving;
+    last = time;
+    // speed comes from the ground that really went by, so the paws fit it whatever moves the cat
+    if (moved > 1.5) speed = 0;
+    else if (dt > 0) speed += (moved / dt - speed) * (1 - exp(-dt * 16));
+    if (!actor.moving && speed < .25) speed = 0;
+    const down = actor.grounded !== false;
+    if (dt > 0) rise += ((actor.y - was.y) / dt - rise) * (1 - exp(-dt * 26));
+    const turning = dt > 0 ? wrap(actor.facing - was.facing) / dt : 0;
+    spin += (max(-7, min(7, turning)) - spin) * (1 - exp(-dt * 9));
+    Object.assign(was, { x: actor.x, y: actor.y, z: actor.z, facing: actor.facing });
+    steps.landed = down && !wasDown;
+    landed = down ? (wasDown ? landed + dt : 0) : 9;
+    wasDown = down;
+
+    // which way of going: a slow walk, a trot, or a gallop as soon as a trot would need its feet too fast
+    const perTrot = speed / (STRIDE.Trot * scale), perWalk = speed / (STRIDE.Walk * scale);
+    const gait = perWalk < 2.4 ? 'Walk' : perTrot < 3.7 && !actor.running ? 'Trot' : 'Run';
+    const moving = speed > .12 && moved < 1.5;
+    if (moving && down) phase += moved / (STRIDE[gait] * scale);
+    idle = moving || !down || groomAge !== null || actor.sniff ? 0 : idle + dt;
+    let want = 'Stand';
+    if (!down) want = 'Jump';
+    else if (landed < .36 && !moving) want = 'Land';
+    else if (actor.skidding) want = 'Slide';
+    else if (moving) want = gait;
+    else if (actor.sniff) want = 'Sniff';
+    else if (actor.portrait) want = 'Stand';
+    else if (groomAge !== null) want = name === 'lila' ? 'Stand' : 'Sit';
+    else if (washed) want = 'Sit';
+    else if (seat) want = seat === 'Sit' && (idle + seed * 5) % 34 > 27 ? 'Groom' : seat;
+    else if (idle > 5) {
+      // stretch once, sit down, now and then wash a paw
+      const t = idle - 5;
+      want = t < 3 ? 'Stretch' : (t - 3) % 30 > 22 && (t - 3) % 30 < 30 ? 'Groom' : 'Sit';
+    }
+    if (still && want !== 'Jump') want = seat ?? 'Stand';
+    const quick = want === 'Jump' ? 26 : want === 'Land' || landed < .4 ? 20 : moving ? 12 : want === 'Sit' || weights.Sit > .05 ? 3.4 : 7;
+    const share = last === null || dt === 0 ? (dt === 0 && restless === 0 ? 1 : 0) : 1 - exp(-dt * quick);
+    restless = 1;
+    weights[want] ??= 0;
+    let sum = 0;
+    for (const k in weights) { weights[k] += ((k === want ? 1 : 0) - weights[k]) * share; if (weights[k] < .002 && k !== want) weights[k] = 0; sum += weights[k]; }
+
+    const slow = still ? 0 : time + seed * 2.3, t = max(0, idle - 5);
+    mover.clear();
+    for (const k in weights) {
+      const w = weights[k] / sum;
+      if (k === 'Walk' || k === 'Trot' || k === 'Run') mover.add(k, phase, w);
+      else if (k === 'Jump') mover.add(k, max(.06, min(.94, .5 - rise / 11)), w, true);
+      else if (k === 'Land') mover.add(k, landed / .42, w, true);
+      else if (k === 'Stretch') mover.add(k, t / 3, w, true);
+      else mover.add(k, slow / mover.clips[k].seconds, w);
+    }
+    mover.apply();
+
+    // on top of the clips: it leans into a turn, looks where it goes, and looks at whom it knows
+    const run = min(1, speed / 6);
+    lean += ((moving ? spin * .05 * (.4 + run) : 0) - lean) * (1 - exp(-dt * 8));
+    let aim = moving ? max(-.5, min(.5, spin * .16)) : 0, dip = 0;
+    if (watch && !moving && groomAge === null && !actor.portrait) {
+      const dx = watch.x - actor.x, dz = watch.z - actor.z, far = hypot(dx, dz), off = wrap(Math.atan2(-dx, -dz) - actor.facing);
+      if (far < 7 && far > .3 && abs(off) < 1.9) {
+        aim = max(-1.05, min(1.05, off));
+        dip = max(-.3, min(.35, ((watch.y ?? actor.y) + (watch.tall ?? .9) - actor.y - .85 * scale) / far));
+      }
+    }
+    look += (aim - look) * (1 - exp(-dt * 4.5));
+    nod += (dip - nod) * (1 - exp(-dt * 4.5));
+    if (groomAge !== null && groomAge > .2) {
+      const nuzzle = smooth(groomAge, 1.52, 1.90) * (1 - smooth(groomAge, 2.35, 2.65)), close = smooth(groomAge, .22, .55) * (1 - smooth(groomAge, 2.4, 2.66));
+      if (name === 'lila') {
+        const age = groomAge - .43, lick = age > 0 && age < 1.05 ? max(0, sin(age * PI * 5.7)) : 0;
+        nudge(bones[NECK], -close * .52, 0, 0);
+        nudge(bones[HEAD], -close * .10 + lick * .24, nuzzle * .30, -.30 * nuzzle);
+        tongue.visible = lick > .2;
+        tongue.position.set(0, -.086, -.262 - lick * .045);
+        tongue.rotation.x = .3 - lick * .5;
+      } else {
+        nudge(bones[NECK], close * .10, -close * .22, 0);
+        nudge(bones[HEAD], .10 * close + .10 * nuzzle, -.18 * close - nuzzle * .32, .24 * nuzzle + .10 * close);
+        bones[13].position.z -= .065 * close;
+      }
+    } else {
+      if (tongue) tongue.visible = false;
+      nudge(bones[NECK], nod * .4, look * .45, 0);
+      nudge(bones[HEAD], nod * .6, look * .55, -look * .06);
+    }
+    nudge(bones[CHEST], 0, lean, 0);
+    nudge(bones[TAIL], 0, -lean * 2.2, 0);
+
+    root.position.set(actor.x, actor.y, actor.z);
+    root.rotation.y = actor.facing;
+    let slopeX = 0, slopeZ = 0;
+    const outside = !indoors && !actor.portrait;
+    if (outside) {
+      const e = .45 * scale;
+      slopeX = (floorAt(actor.x + e, actor.z) - floorAt(actor.x - e, actor.z)) / (2 * e);
+      slopeZ = (floorAt(actor.x, actor.z + e) - floorAt(actor.x, actor.z - e)) / (2 * e);
+      if (abs(slopeX) > .6 || abs(slopeZ) > .6) slopeX = slopeZ = 0;
+    }
+    const s = sin(actor.facing), c = cos(actor.facing), climb = -(slopeX * s + slopeZ * c), side = slopeX * c - slopeZ * s;
+    const flat = down ? 1 : 0, settle = dt ? 1 - exp(-dt * 10) : 1;
+    body.rotation.x += (Math.atan(climb) * flat - body.rotation.x) * settle;
+    body.rotation.z += ((Math.atan(side) * flat * .7 - lean * .55) - body.rotation.z) * settle;
+    const ground = outside ? floorAt(actor.x, actor.z) : actor.y;
+    blob.visible = !actor.portrait && (outside || down);
+    const above = max(0, actor.y - ground);
+    blob.position.y = (ground - actor.y) / scale + .035;
+    blob.rotation.set(Math.atan(climb), 0, Math.atan(side), 'YXZ');
+    blob.scale.set(.80 * (1 - .3 * min(1, above)), 1, (weights.Sit > .5 ? 1.05 : 1.45) * (1 - .3 * min(1, above)));
+
+    if (outside) {
+      shadeAt(actor.x, actor.z, here);
+      light.sun.value += (here.sun - light.sun.value) * (dt ? 1 - exp(-dt * 9) : 1);
+      light.lamp.value += (here.lamp * .8 - light.lamp.value) * (dt ? 1 - exp(-dt * 9) : 1);
+    }
+    if (cast) {
+      cast.visible = outside && light.sun.value > .04;
+      if (cast.visible) {
+        const u = cast.material.uniforms, x = actor.x - SUN.x * 1.6, z = actor.z - SUN.z * 1.6, drop = (floorAt(x, z) - ground) / 1.6 / hypot(SUN.x, SUN.z), n = hypot(SUN.x, SUN.z);
+        u.ground.value = ground;
+        u.center.value.set(actor.x, actor.z);
+        u.slope.value.set(-SUN.x / n * drop, -SUN.z / n * drop);
+        u.much.value = light.sun.value;
+      }
+    }
+    Object.assign(steps, { phase, speed, down, running: gait === 'Run' });
+    return steps;
+  }
+  return { root, mesh, pose, light, scale, steps, setLight(next) { for (const k of ['sun', 'lamp', 'above', 'below', 'lampWay']) material.uniforms[k] = next[k]; } };
+}

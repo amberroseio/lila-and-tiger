@@ -9,9 +9,9 @@
 .intro p{max-width:330px}
 .action{position:absolute;bottom:27px;left:50%;transform:translateX(-50%);min-height:40px;gap:8px;white-space:nowrap;padding:7px 12px}
 .action span{font-size:13px}
-.mini,dialog,.toast{background:#182631f2}
+dialog,.toast{background:#182631f2}
 .landmark,.journal-card{background:#213544;border-color:#425767}
-.field-map,.mini canvas{background:#293b4b}
+.field-map{background:#293b4b}
 .journal-card{padding:14px;min-height:100px}
 .journal-card h3{font-size:23px}
 .journal-card .card-location{color:var(--accent);margin:2px 0;font:10px var(--mono)}
@@ -196,3 +196,19 @@
 .item-highlight{position:absolute;z-index:1;transform:translate(-50%,-58%);border:1px solid #fff0c8;border-radius:12px;padding:4px 9px;background:#352b23ec;color:#ffedbe;font:750 12px/1.2 var(--sans);pointer-events:none;white-space:nowrap}
 .portrait-mode .item-highlight{display:none!important}
 .grooming-active :is(.compass,.route-hint,.waypoint,.edge-arrow,.touch-controls,.mini){visibility:hidden}
+
+.mini{
+  --mini-size:176px;position:absolute;right:26px;bottom:34px;width:var(--mini-size);height:var(--mini-size);padding:0;
+  border:0;border-radius:50%;background:#c3cfe6;
+  box-shadow:0 0 0 3px #f6dfb0,0 0 0 7px #26345c,0 0 0 8.5px #f6dfb070,0 10px 26px 6px #0c143399
+}
+.mini canvas{display:block;width:100%;height:100%;border-radius:50%}
+.mini:hover{box-shadow:0 0 0 3px #ffefc4,0 0 0 7px #34467a,0 0 0 9px #ffe28a,0 10px 28px 7px #0c1433b0}
+.mini-north,.mini-open{position:absolute;left:50%;transform:translateX(-50%);background:#26345c;color:#fff1d3;border:2px solid #f6dfb0;font-weight:700;line-height:1}
+.mini-north{top:-15px;width:25px;height:25px;border-radius:50%;display:grid;place-items:center;font-size:12px}
+.mini-open{bottom:-17px;border-radius:14px;padding:5px 11px 5px 6px;font-size:12px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+@media(pointer:coarse){.mini-open kbd{display:none}.mini-open{padding-left:11px}}
+@media(max-width:660px){.mini{--mini-size:112px;right:16px;bottom:30px}}
+@media(max-height:550px){.mini{--mini-size:124px}}
+/* wide enough for the buttons to fit between the stick and Jump, so that they do not cover Lila */
+@media(min-width:760px){.touch-layout .context-actions{bottom:calc(var(--dock-bottom) + 6px);width:min(480px,calc(100% - var(--stick-size) * 2 - var(--dock-gap) * 2 - 22px))}}

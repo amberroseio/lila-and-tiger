@@ -1,5 +1,5 @@
 import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=14';
-import { drawMap, mapTargets, pickTarget } from './map.js?v=14';
+import { drawMap, mapReady, mapTargets, pickTarget } from './map.js?v=15';
 import { courses, createRun, runnerTurn, runnerJump, jumpHeight, sampleCourse, sampleSegment, advanceRun } from './runner-course.js?v=13';
 import { playSound, prepareSounds, soundEnabled, toggleSound } from './game-sound.js?v=14';
 import { steerOnIce } from './ice-motion.js';
@@ -144,6 +144,11 @@ function progress(force = true) {
   previousMap = { x, z, yaw: state.yaw, target: target?.id, invited: state.invited.size,
     scared: state.scared.size, collected: state.collected.size };
 }
+
+mapReady.then(() => {
+  if (!$('mini-button').hidden) progress();
+  if (body.querySelector('.field-map')) populateMap();
+});
 
 function setTarget(mark) {
   selected = mark;
@@ -1146,7 +1151,7 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=14');
+    const { createWorld } = await import('./world.js?v=15');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;

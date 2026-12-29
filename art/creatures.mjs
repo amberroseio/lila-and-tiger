@@ -1,0 +1,295 @@
+// The cats, the dog and the mouse: one soft body from many ellipsoids, a skeleton, clips with feet that stand still, and
+// a coat baked into pictures, with thousands of small blades of fur on top. `node art/creatures.mjs [NAME ...]`
+import path from 'node:path';
+import { noise, billows, clamp, ease, mix, blend, hex, unit, cross, dot, add, sub, mul, dice } from './vendor/sculpt.mjs';
+import { figure, motions, png } from './glb.mjs';
+import { clips } from './gaits.mjs';
+const { sin, cos, abs, min, max, floor, hypot, sqrt, PI, atan2, acos, exp, round } = Math, tau = PI * 2;
+
+// Metres of the model: +y up, the nose to -z. The game has it the same way.
+// The chest hangs on the loin and the loin on the pelvis, for a running cat bends its whole back.
+const TAIL = [[0, .62, .56], [0, .66, .68], [0, .73, .79], [0, .83, .87], [0, .95, .91], [0, 1.07, .91], [0, 1.18, .87]], FIRST = 14;
+const isTail = (b) => b >= 4 && b < 10, isLeg = (b) => b >= FIRST, isTorso = (b) => b === 0 || b === 1 || b === 10;
+/** Shoulder, elbow, wrist, toes in front; hip, knee, hock, toes behind. `high` makes them shorter, for the mouse. */
+const legsOf = (high) => [[-1, 0], [1, 0], [-1, 1], [1, 1]].map(([s, hind], i) => {
+  const line = hind ? [[.125, .53, .36], [.140, .345, .255], [.130, .175, .445], [.130, .030, .385]] : [[.110, .52, -.27], [.122, .345, -.225], [.112, .095, -.290], [.112, .028, -.325]];
+  return { s, hind, at: line.map(([x, y, z]) => [x * s, y * high, z]), bone: FIRST + (i < 2 ? i * 3 : 6 + (i - 2) * 4) };
+});
+function rigOf(k) {
+  const tail = k.mouse ? TAIL.map((_, i) => [0, .37 - i * .045, .50 + i * .15]) : TAIL, y = (v) => (k.mouse ? v * .74 : v), legs = legsOf(k.mouse ? .72 : 1);
+  const bones = [['body', -1, [0, y(.56), .32]], ['chest', 10, [0, y(.59), -.12]], ['neck', 1, [0, y(.68), -.34]], ['head', 2, k.mouse ? [0, .60, -.42] : [0, .84, -.45]], ...tail.slice(0, 6).map((p, i) => [`tail${i + 1}`, i ? 3 + i : 0, p]),
+    ['loin', 0, [0, y(.58), .10]], ['earL', 3, [-k.ear.at[0], k.ear.at[1] - .03, k.ear.at[2]]], ['earR', 3, [k.ear.at[0], k.ear.at[1] - .03, k.ear.at[2]]], ['lids', 3, [0, y(.89), -.50]]];
+  for (const l of legs) { const n = `${l.hind ? 'hind' : 'front'}${l.s < 0 ? 'L' : 'R'}`; for (let j = 0; j < (l.hind ? 4 : 3); j++) bones.push([`${n}${j + 1}`, j ? l.bone + j - 1 : l.hind ? 0 : 1, l.at[j]]); }
+  return { bones, legs, tail };
+}
+
+const CAT = {
+  body: [[0, .575, -.13, .175, .180, .30, -.05, 1], [0, .580, .14, .160, .165, .33, .02, 0], [0, .565, .36, .175, .185, .22, .02, 0], [0, .60, -.30, .150, .185, .19, -.25, 1], [0, .50, -.34, .115, .13, .13, 0, 1],
+    [0, .72, -.40, .128, .17, .14, -.3, 2], [0, .875, -.49, .196, .172, .180, 0, 3], [0, .815, -.58, .150, .095, .115, 0, 3], [0, .805, -.655, .088, .058, .068, 0, 3], [0, .762, -.61, .080, .042, .080, 0, 3], [-.040, .795, -.685, .050, .040, .040, 0, 3], [.040, .795, -.685, .050, .040, .040, 0, 3], [0, .848, -.665, .040, .040, .055, .35, 3], [-.10, .82, -.56, .10, .085, .10, 0, 3], [.10, .82, -.56, .10, .085, .10, 0, 3]],
+  leg: [.066, .105, .045, .050, .036], tail: [.050, .046, .044, .030], ear: { at: [.118, .995, -.475], high: .185, wide: .098, lean: .34, back: .10, cup: .5 },
+};
+const KITTEN = { ...CAT, grow: 1.16 };
+const DOG = { ...CAT, grow: 1.02, body: [...CAT.body.slice(0, 7), [0, .82, -.62, .105, .085, .13, .1, 3], [0, .81, -.74, .078, .062, .12, .1, 3], [0, .775, -.70, .066, .040, .13, .1, 3], [0, .835, -.86, .040, .032, .034, 0, 3]], leg: [.070, .11, .050, .054, .042], tail: [.046, .042, .036, .026], ear: { at: [.150, .985, -.47], high: -.21, wide: .085, lean: -.10, back: .02, cup: .25 } };
+const MOUSE = { ...CAT, grow: 1.0, body: [[0, .42, -.16, .20, .20, .28, -.05, 1], [0, .42, .14, .25, .25, .34, .02, 0], [0, .43, .34, .24, .23, .24, .02, 0], [0, .52, -.32, .17, .19, .19, -.1, 2], [0, .66, -.48, .17, .155, .20, -.1, 3], [0, .62, -.64, .10, .085, .15, -.05, 3], [0, .61, -.76, .052, .045, .07, 0, 3]], leg: [.075, .10, .044, .044, .034], tail: [.028, .022, .017, .011], ear: { at: [.135, .80, -.42], high: .22, wide: .145, lean: .40, back: .06, cup: .4 } };
+
+const FACES = png(path.join(import.meta.dirname, 'faces.png'));
+const EYES = { lila: [269, 291, 85, 390], tiger: [777, 301, 77, 396], mango: [1280, 297, 78, 386], lilly: [265, 803, 76, 899], snowdrop: [770, 792, 87, 889], scrappy: [1281, 808, 76, 898] };
+const ALL = {
+  lila: { ...CAT, fine: 0.0225, blades: 3400, small: 1, coat: 0x15151b, under: 0xf4efe8, tuxedo: true, hat: true, ears: [0x1c1a20, 0x9a6f72] },
+  tiger: { ...KITTEN, fine: 0.026, blades: 2200, small: 1, coat: 0x7d654d, dark: 0x2a201a, under: 0xd9c5a6, ears: [0x5d4733, 0xb98d7c] },
+  mango: { ...KITTEN, coat: 0xd08442, dark: 0x9c4b1d, under: 0xf3d9b4, ears: [0xc27a3c, 0xdda592] },
+  lilly: { ...KITTEN, coat: 0x8b8580, dark: 0x3e3b3b, under: 0xd8cfc4, ears: [0x67605b, 0xb7948a] },
+  snowdrop: { ...CAT, coat: 0xefebe4, under: 0xfffaf2, ears: [0xeae4dc, 0xe7b3a4] },
+  scrappy: { ...KITTEN, coat: 0x6e5238, dark: 0x1d1613, under: 0xbfa27e, ears: [0x4a3626, 0xa67c6c] },
+  dog: { ...DOG, coat: 0xa8713f, dark: 0x4a2c1a, under: 0xf0dcc0, saddle: true, plainface: true, ears: [0x5b3620, 0x8a5b46] },
+  mouse: { ...MOUSE, coat: 0x8a7a6c, under: 0xd9cabb, plainface: true, mouse: true, ears: [0x8a7468, 0xe0a49a] },
+};
+
+/** The way fur lies: from the nose back, down the legs, along the tail. */
+function flow(p, bone) {
+  if (bone === 3) return unit([p[0] * 1.6, (p[1] - 0.80) * 1.4, p[2] + 0.78]);
+  if (isTail(bone)) return unit([0, 0.75, 0.6]);
+  if (isLeg(bone)) return unit([p[0] * 0.2, -1, 0.18]);
+  return unit([p[0] * 0.3, bone === 2 || bone === 1 ? -0.75 : -0.30, 1]);
+}
+
+function sculpt(k) {
+  const parts = k.body.map(([x, y, z, a, b, c, slope, bone]) => ({ x, y, z, a, b, c, slope, bone }));
+  const pill = (p, q, r, s, bone) => parts.push({ p, q, r, s, bone });
+  const [thigh, haunch, shin, foot, toe] = k.leg, { legs, tail } = k.rig, low = k.mouse ? .72 : 1;
+  for (const l of legs) {
+    const [hip, knee, hock, paw] = l.at, b = l.bone;
+    if (l.hind) {
+      parts.push({ x: hip[0], y: hip[1] - .035, z: hip[2] - .03, a: haunch * .84, b: haunch * 1.45 * low, c: haunch * 1.30, slope: .35, bone: b });
+      pill(hip, knee, thigh * 1.0, shin * 1.45, b); pill(knee, hock, shin * 1.40, shin * .72, b + 1); pill(hock, [paw[0], paw[1] + .012, paw[2] + .01], shin * .78, shin * .74, b + 2);
+    } else {
+      parts.push({ x: hip[0] * .86, y: hip[1] + .075 * low, z: hip[2] + .06, a: .062, b: .145 * low, c: .100, slope: -.3, bone: b });
+      pill(hip, knee, thigh * .98, shin * 1.35, b); pill(knee, hock, shin * 1.22, shin * .86, b + 1); pill(hock, [paw[0], paw[1] + .010, paw[2] + .01], shin * .90, shin * .86, b + 2);
+    }
+    const last = b + (l.hind ? 3 : 2);
+    parts.push({ x: paw[0], y: .037, z: paw[2] - .008, a: foot * 1.02, b: .038, c: foot * 1.35, slope: 0, bone: last });
+    for (const t of [-1, 0, 1]) parts.push({ x: paw[0] + t * toe * .74, y: .029, z: paw[2] - .055 + abs(t) * .014, a: toe * .56, b: .028, c: toe * .85, slope: 0, bone: last });
+  }
+  for (let i = 0; i < 6; i++) { const thick = (q) => { const f = q / 6 * 3; return mix(k.tail[floor(min(f, 2.99))], k.tail[floor(min(f, 2.99)) + 1], f - floor(min(f, 2.99))); }; pill(tail[i], tail[i + 1], thick(i), thick(i + 1), 4 + i); }
+  const away = (s, x, y, z) => {
+    if (s.p) { const d = sub(s.q, s.p), t = clamp(((x - s.p[0]) * d[0] + (y - s.p[1]) * d[1] + (z - s.p[2]) * d[2]) / dot(d, d)); return hypot(x - s.p[0] - d[0] * t, y - s.p[1] - d[1] * t, z - s.p[2] - d[2] * t) - mix(s.r, s.s, t); }
+    const c = z - s.z; return (hypot((x - s.x) / s.a, (y - s.y - c * s.slope) / s.b, c / s.c) - 1) * min(s.a, s.b, s.c);
+  };
+  const field = (x, y, z) => { let f = 1; for (const s of parts) { const d = away(s, x, y, z), w = isLeg(s.bone) && s.y < 0.05 ? 0.018 : s.bone === 3 ? 0.045 : isTail(s.bone) ? 0.012 : 0.075, b = max(w - abs(d - f), 0) / w; f = min(f, d) - b * b * w * 0.25; } return f; };
+  // surface nets, as the classic game had them, on a finer grid
+  const H = k.fine ?? 0.030, O = [-0.36, -0.03, -0.98], N = [0.73, 1.42, 2.15].map((v) => Math.ceil(v / H)), [nx, ny, nz] = N, at = (x, y, z) => (z * ny + y) * nx + x;
+  const f = new Float32Array(nx * ny * nz), cell = new Int32Array(nx * ny * nz).fill(-1), pos = [], quads = [];
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) f[at(x, y, z)] = field(O[0] + x * H, O[1] + y * H, O[2] + z * H);
+  const C = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], E = [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]];
+  for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
+    const v = C.map((c) => f[at(x + c[0], y + c[1], z + c[2])]); if (v.every((d) => d >= 0) || v.every((d) => d < 0)) continue;
+    let n = 0, s = [0, 0, 0]; for (const [a, b] of E) if ((v[a] < 0) !== (v[b] < 0)) { const t = v[a] / (v[a] - v[b]); s = add(s, [0, 1, 2].map((q) => mix(C[a][q], C[b][q], t))); n++; }
+    cell[at(x, y, z)] = pos.length; pos.push([O[0] + (x + s[0] / n) * H, O[1] + (y + s[1] / n) * H, O[2] + (z + s[2] / n) * H]);
+  }
+  const q = (a, b, c, d, turn) => { if (min(a, b, c, d) >= 0) quads.push(turn ? [a, d, c, b] : [a, b, c, d]); };
+  for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
+    const i = f[at(x, y, z)] < 0, a = cell[at(x, y, z)], g = (X, Y, Z) => cell[at(X, Y, Z)];
+    if (i !== f[at(x + 1, y, z)] < 0) q(a, g(x, y - 1, z), g(x, y - 1, z - 1), g(x, y, z - 1), !i);
+    if (i !== f[at(x, y + 1, z)] < 0) q(a, g(x, y, z - 1), g(x - 1, y, z - 1), g(x - 1, y, z), !i);
+    if (i !== f[at(x, y, z + 1)] < 0) q(a, g(x - 1, y, z), g(x - 1, y - 1, z), g(x, y - 1, z), !i);
+  }
+  const e = 0.006, slope = ([x, y, z]) => unit([field(x + e, y, z) - field(x - e, y, z), field(x, y + e, z) - field(x, y - e, z), field(x, y, z + e) - field(x, y, z - e)]);
+  // each corner exactly onto the surface, else one sees the grid
+  for (const p of pos) for (let r = 0; r < 2; r++) { const n = slope(p), d = field(...p); for (let c = 0; c < 3; c++) p[c] -= n[c] * d; }
+  const nor = pos.map(slope), bind = (p) => {
+    const near = new Map(); for (const s of parts) near.set(s.bone, min(near.get(s.bone) ?? 9, away(s, ...p)));
+    const l = [...near].sort((a, b) => a[1] - b[1]).slice(0, 4), w = l.map(([, d]) => exp((l[0][1] - d) * 34)), t = w.reduce((a, b) => a + b);
+    const all = new Map(l.map(([b], i) => [b, w[i] / t])), torso = [0, 1, 10].reduce((s, b) => s + (all.get(b) ?? 0), 0);
+    if (torso > 0) { for (const b of [0, 1, 10]) all.delete(b); const front = ease(.10, -.16, p[2]), rear = ease(.08, .32, p[2]); for (const [b, v] of [[1, front], [0, rear], [10, max(0, 1 - front - rear)]]) if (v > .001) all.set(b, v * torso); }
+    const top = [...all].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((s, [, v]) => s + v, 0);
+    return [top.map(([b]) => b), top.map(([, v]) => v / sum)];
+  };
+  const tris = [];
+  for (const [a, b, c, d] of quads) tris.push([a, b, c], [a, c, d]);
+  return { pos, nor, tris, bind, field, away, parts };
+}
+
+/** What the coat is like at a place: colour, roughness, relief. */
+function coatOf(name, k) {
+  const main = hex(k.coat), dark = hex(k.dark ?? k.coat), under = hex(k.under), eye = EYES[name];
+  return (p, n, bone) => {
+    const [x, y, z] = p, side = abs(x), w = flow(p, bone), across = unit(cross(n, w)), along = unit(cross(across, n));
+    // space is pressed together along the way the fur lies, so that every grain of the noise becomes a strand
+    const lie = dot(p, w), q = [0, 1, 2].map((i) => p[i] - w[i] * lie * 0.91);
+    // strands: long and thin along the way the fur lies, in three sizes
+    const bend = billows(x * 9, y * 9, z * 9, 2) * 0.03, at = (k, o) => noise((q[0] + bend) * k + o, (q[1] + bend) * k, (q[2] - bend) * k), s1 = at(210, 0), s2 = at(400, 7), tuft = at(60, 3);
+    const strand = s1 * 0.5 + s2 * 0.3 + tuft * 0.35, big = billows(x * 6 + 4, y * 6, z * 6, 3);
+    let c = main;
+    if (k.dark && !k.saddle) {
+      const wave = billows(x * 5, y * 7, z * 7, 2) * 2.6, edge = (strand - 0.55) * 0.9;
+      const leg = isLeg(bone), tail = isTail(bone);
+      let s = leg ? sin(y * 54 + wave) : tail ? sin((y + z) * 34 + wave) : sin(z * 37 + wave + side * 6 - y * 4);
+      s = ease(0.0, 0.75, s + edge) * (leg ? 0.8 : 1);
+      if (!leg && !tail) s = max(s * ease(0.36, 0.50, y), ease(0.045, 0.015, side + edge * 0.02) * ease(0.6, 0.68, y));
+      if (tail) s = max(s, ease(1.05, 1.12, y));
+      // over the crown and round the cheeks the stripes run back from the face
+      if (bone === 3) s = max(ease(0.15, 0.80, sin(atan2(side, y - 0.80) * 11 + wave * 0.8) + edge) * 0.85, ease(0.35, 0.9, sin(z * 58 + side * 14 + wave) + edge) * 0.7 * ease(0.90, 0.80, y));
+      if (leg) s *= ease(0.05, 0.11, y);
+      c = blend(c, dark, s * 0.92);
+    }
+    if (k.saddle) c = blend(c, dark, ease(0.60, 0.72, y + (big - 0.5) * 0.18) * ease(-0.42, -0.30, z) * (isTorso(bone) || bone === 4 ? 0.85 : 0));
+    const jag = (strand - 0.5) * 0.06;
+    if (k.tuxedo) {
+      const sock = isLeg(bone) ? 1 - ease(0.10, 0.145, y + jag) : 0, bib = (bone === 1 || bone === 2 || bone === 3) ? ease(-0.36, -0.42, z + side * 0.75 + jag) * ease(0.36, 0.44, y) * (1 - ease(0.77, 0.80, y)) : 0;
+      const chin = bone === 3 ? (1 - ease(0.785, 0.825, y + side * 0.30 + jag)) * ease(-0.46, -0.54, z) : 0;
+      const tip = bone === 9 ? ease(1.09, 1.13, y + jag) : 0;
+      c = blend(c, under, max(sock, bib, chin, tip));
+    } else {
+      const belly = isTorso(bone) || bone === 2 ? (1 - ease(0.42, 0.50, y + jag)) * (1 - ease(0.10, 0.17, side)) : 0, chest = bone === 1 || bone === 2 ? ease(-0.40, -0.47, z + side * 0.8 + jag) * (1 - ease(0.74, 0.79, y)) * 0.75 : 0;
+      const sock = isLeg(bone) ? (1 - ease(0.045, 0.10, y + jag)) * (k.saddle ? 1 : 0.45) : 0, chin = bone === 3 ? (1 - ease(0.765, 0.80, y + jag)) * 0.8 : 0, muzzle = k.saddle && bone === 3 ? ease(0.05, 0.03, side + (y > 0.86 ? 0.004 : -0.03) + jag * 0.5) * ease(-0.55, -0.62, z) : 0;
+      c = blend(c, under, max(belly, chest, sock, chin, muzzle));
+    }
+    let gloss = 0, flat = 0;
+    if (k.mouse && isTail(bone)) { c = blend(hex(0xd99a90), hex(0xb0766e), noise(z * 90)); flat = 0.7; }
+    if (k.mouse && isLeg(bone) && y < 0.10) { c = hex(0xdd9f94); flat = 0.6; }
+    if (eye && bone === 3) {
+      const [mid, ey, half, ny] = eye, [px, py] = [side / 0.092 * half, (0.893 - y) / 0.082 * (ny - ey)];
+      // round the head the picture is stretched less than flat, so that the cheeks keep their fur
+      const sx = Math.sign(x) * (px < half * 1.3 ? px : half * 1.3 + (px - half * 1.3) * 0.75), photo = FACES(mid + sx, ey + clamp(py, -145, 175) * (py < 0 ? 0.95 : 1));
+      const front = ease(-0.50, -0.60, z) * ease(0.02, -0.38, n[2]), rim = 1 - ease(0.66, 1.08, hypot(x / 0.185, (y - 0.855) / 0.165) + (strand - 0.5) * 0.35), much = front * rim;
+      c = blend(c, photo.map((v) => clamp(v ** 1.06 * 1.02)), much);
+      const e = hypot(side - 0.092, (y - 0.893) * 1.08); gloss = ease(0.043, 0.034, e) * much; flat = max(gloss, much * 0.55, ease(0.03, 0.02, hypot(x, (y - 0.812) * 1.3)) * much);
+    }
+    if (k.plainface && bone === 3) {
+      const [ex, ey2, ez] = k.mouse ? [0.112, 0.70, -0.575] : [0.082, 0.905, -0.625], e = hypot(side - ex, y - ey2, (z - ez) * 0.8), r = k.mouse ? 0.040 : 0.030;
+      const rim = ease(r * 1.5, r * 1.1, e); c = blend(c, hex(0x120c0a), rim); gloss = ease(r * 1.1, r * 0.9, e); if (!k.mouse) c = blend(c, hex(0x5a3216), ease(r, r * 0.8, e) * ease(r * 0.45, r * 0.6, e));
+      c = blend(c, [1, 1, 1], ease(0.010, 0.006, hypot(side - ex - 0.004, y - ey2 - r * 0.42)) * gloss);
+      const nose = ease(k.mouse ? -0.795 : -0.872, k.mouse ? -0.81 : -0.882, z); c = blend(c, hex(k.mouse ? 0xe28f8a : 0x17110f), nose); gloss = max(gloss, nose * 0.7); flat = max(flat, gloss);
+    }
+    const tone = 1 + ((strand - 0.55) * 0.62 + (big - 0.5) * 0.22) * (1 - flat);
+    // black fur is never quite black: the strands on top catch the light
+    const sheen = (1 - flat) * ease(0.62, 0.85, strand) * 0.055;
+    return { c: c.map((v) => clamp(v * tone + sheen)), r: mix(0.60 + 0.22 * s1, 0.06, gloss), h: (strand * 0.0052) * (1 - flat) };
+  };
+}
+
+/** Cuts the surface into flat patches by the side they face, and lays them into one square picture. */
+function unwrap(mesh, size) {
+  const { pos, tris } = mesh, face = tris.map((t) => unit(cross(sub(pos[t[1]], pos[t[0]]), sub(pos[t[2]], pos[t[0]])))), edges = new Map();
+  tris.forEach((t, i) => { for (let e = 0; e < 3; e++) { const a = t[e], b = t[(e + 1) % 3], key = min(a, b) * 1e6 + max(a, b); (edges.get(key) ?? edges.set(key, []).get(key)).push(i); } });
+  const next = tris.map((t, i) => [0, 1, 2].flatMap((e) => { const a = t[e], b = t[(e + 1) % 3]; return edges.get(min(a, b) * 1e6 + max(a, b)).filter((j) => j !== i); }));
+  const DIRS = [[0, 0, -1], [0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]], side = face.map((n) => DIRS.reduce((b, d, i) => (dot(n, d) > dot(n, DIRS[b]) + 0.02 ? i : b), 0));
+  let own = new Int32Array(tris.length).fill(-1), charts = [];
+  const gather = () => { own.fill(-1); charts = []; tris.forEach((_, i) => { if (own[i] >= 0) return; const list = [i], me = charts.length; own[i] = me; for (let k = 0; k < list.length; k++) for (const j of next[list[k]]) if (own[j] < 0 && side[j] === side[i]) { own[j] = me; list.push(j); } charts.push(list); }); };
+  // small ones go to whichever neighbour they touch most
+  for (let r = 0; r < 6; r++) { gather(); let moved = 0; for (const c of charts) if (c.length < 40) { const n = new Map(); for (const i of c) for (const j of next[i]) if (own[j] !== own[i] && dot(face[i], DIRS[side[j]]) > 0.12) n.set(side[j], (n.get(side[j]) ?? 0) + 1); const best = [...n].sort((a, b) => b[1] - a[1])[0]; if (best) { for (const i of c) side[i] = best[0]; moved++; } } if (!moved) break; }
+  gather();
+  const list = charts.map((c) => {
+    const d = DIRS[side[c[0]]], right = abs(d[1]) > 0.5 ? [1, 0, 0] : cross([0, 1, 0], d), up = cross(d, right), ids = [...new Set(c.flatMap((i) => tris[i]))];
+    const head = ids.reduce((s, i) => s + (pos[i][1] > 0.72 && pos[i][2] < -0.5 ? 1 : 0), 0) / ids.length > 0.35 && side[c[0]] === 0, u = ids.map((i) => dot(pos[i], right)), v = ids.map((i) => dot(pos[i], up));
+    return { c, d, right, up, ids, more: head ? 1.75 : 1, lo: [min(...u), min(...v)], hi: [max(...u), max(...v)] };
+  });
+  const GAP = 5; let scale = 900;
+  for (; ; scale *= 0.97) {
+    let x = 0, y = 0, row = 0, fits = true;
+    for (const c of [...list].sort((a, b) => (b.hi[1] - b.lo[1]) * b.more - (a.hi[1] - a.lo[1]) * a.more)) {
+      const w = Math.ceil((c.hi[0] - c.lo[0]) * scale * c.more) + GAP * 2, h = Math.ceil((c.hi[1] - c.lo[1]) * scale * c.more) + GAP * 2;
+      if (x + w > size) { x = 0; y += row; row = 0; } if (w > size || y + h > size) { fits = false; break; }
+      Object.assign(c, { x, y, w, h, s: scale * c.more }); x += w; row = max(row, h);
+    }
+    if (fits) break;
+  }
+  const seat = (c, p) => [c.x + GAP + (dot(p, c.right) - c.lo[0]) * c.s, c.y + c.h - GAP - (dot(p, c.up) - c.lo[1]) * c.s];
+  return { list, seat };
+}
+
+const BONE_HEAD = (k) => k.rig.bones[3][2];
+function make(name) {
+  const k = { ...ALL[name] }; k.rig = rigOf(k); const size = 1024, m = sculpt(k), coat = coatOf(name, k), { list, seat } = unwrap(m, size - 0), chance = dice(name.length * 977 + name.charCodeAt(0));
+  const color = Buffer.alloc(size * size * 3), normal = Buffer.alloc(size * size * 3), surface = Buffer.alloc(size * size * 3), byte = (v) => max(0, min(255, round(v * 255))), full = new Uint8Array(size * size);
+  const out = { pos: [], nor: [], uv: [], joints: [], weights: [], idx: [] }, base = hex(k.coat);
+  for (let i = 0; i < size * size; i++) { for (let c = 0; c < 3; c++) color[i * 3 + c] = byte(base[c]); normal.set([128, 128, 255], i * 3); surface.set([255, 190, 0], i * 3); }
+  const put = (p, n, uv, bind) => { out.pos.push(p); out.nor.push(n); out.uv.push(uv[0] / size, uv[1] / size); out.joints.push(...bind[0], ...Array(4 - bind[0].length).fill(0)); out.weights.push(...bind[1], ...Array(4 - bind[1].length).fill(0)); return out.pos.length - 1; };
+  const binds = m.pos.map(m.bind), strong = (b) => b[0][0];
+  // how closed in a place is: how soon the surface comes back when one goes away from it
+  const open = m.pos.map((p, i) => { let s = 0; for (const d of [0.03, 0.07, 0.13]) s += clamp(m.field(...add(p, mul(m.nor[i], d))) / d); return clamp(s / 3 * 1.05) * mix(0.72, 1, ease(-0.9, 0.2, m.nor[i][1])); });
+  const paint = (t, l, o, texel, right, up, height) => {
+    const h0 = height(0, 0), dx = (height(1, 0) - h0) / texel, dy = (height(0, 1) - h0) / texel, n = unit([-dx, -dy, 1]);
+    for (let c = 0; c < 3; c++) { color[t * 3 + c] = byte(l.c[c] * (0.55 + 0.45 * o)); normal[t * 3 + c] = byte(n[c] * 0.498 + 0.502); }
+    surface[t * 3] = byte(o); surface[t * 3 + 1] = byte(l.r); surface[t * 3 + 2] = 0; full[t] = 1;
+  };
+  const tri = (uvs, each) => {
+    const [[ax, ay], [bx, by], [cx, cy]] = uvs, det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (abs(det) < 1e-9) return;
+    for (let y = floor(min(ay, by, cy) - 1); y <= max(ay, by, cy) + 1; y++) for (let x = floor(min(ax, bx, cx) - 1); x <= max(ax, bx, cx) + 1; x++) {
+      if (x < 0 || y < 0 || x >= size || y >= size) continue;
+      const u = ((by - cy) * (x + 0.5 - cx) + (cx - bx) * (y + 0.5 - cy)) / det, v = ((cy - ay) * (x + 0.5 - cx) + (ax - cx) * (y + 0.5 - cy)) / det, w = 1 - u - v;
+      if (min(u, v, w) < -0.001) continue; each(y * size + x, u, v, w);
+    }
+  };
+  for (const c of list) {
+    const map = new Map(c.ids.map((i) => [i, put(m.pos[i], m.nor[i], seat(c, m.pos[i]), binds[i])]));
+    for (const i of c.c) {
+      const t = m.tris[i]; out.idx.push(...t.map((v) => map.get(v)));
+      tri(t.map((v) => seat(c, m.pos[v])), (at, u, v, w) => {
+        const mixed = (a) => [0, 1, 2].map((q) => a[t[0]][q] * u + a[t[1]][q] * v + a[t[2]][q] * w), p = mixed(m.pos), n = unit(mixed(m.nor)), bone = strong(binds[t[u > v ? (u > w ? 0 : 2) : v > w ? 1 : 2]]), o = open[t[0]] * u + open[t[1]] * v + open[t[2]] * w, e = 1 / c.s;
+        const l = coat(p, n, bone);
+        paint(at, l, o, e, c.right, c.up, (a, b) => (a || b ? coat(add(p, add(mul(c.right, a * e), mul(c.up, b * e))), n, bone).h : l.h));
+      });
+    }
+  }
+  // the pictures run on a little beyond their patches, else a seam shows from far away
+  for (let r = 0; r < 5; r++) { const was = Uint8Array.from(full); for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const t = y * size + x; if (was[t]) continue; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Y = y + b, q = Y * size + X; if (X >= 0 && Y >= 0 && X < size && Y < size && was[q]) { for (const buf of [color, normal, surface]) for (let c = 0; c < 3; c++) buf[t * 3 + c] = buf[q * 3 + c]; full[t] = 1; break; } } } }
+  // Small own patches in the lower right corner for ears, hat and whiskers: flat colours with a little grain
+  const SW = 40, swatch = (n, fn) => { const X = size - SW * (n % 6 + 1), Y = size - SW * (floor(n / 6) + 1); for (let y = 0; y < SW; y++) for (let x = 0; x < SW; x++) { const t = (Y + y) * size + X + x, [c, r] = fn(x / SW, y / SW); for (let q = 0; q < 3; q++) color[t * 3 + q] = byte(c[q]); normal.set([128, 128, 255], t * 3); surface.set([255, byte(r), 0], t * 3); } return (u, v) => [X + 2 + u * (SW - 4), Y + 2 + v * (SW - 4)]; };
+  const grain = (c, much = 0.35, f = 30) => (u, v) => [c.map((q) => clamp(q * (1 - much / 2 + much * noise(u * f, v * 5, q)))), 0.8];
+  const back = swatch(0, grain(hex(k.ears[0]))), inner = swatch(1, (u, v) => [blend(hex(k.ears[1]), hex(k.ears[0]), ease(0.62, 1, abs(u * 2 - 1) + v * 0.2)).map((q) => q * (0.85 + 0.25 * noise(u * 25, v * 4))), 0.7]), white = swatch(2, grain([0.93, 0.92, 0.90], 0.12)), red = swatch(3, grain(hex(0xa3182c), 0.4, 14)), wool = swatch(4, grain([0.95, 0.94, 0.92], 0.2, 18)), tuftc = swatch(5, grain(hex(k.under), 0.2));
+  const HEAD = [[3], [1]], sheet = (fn, nu, nv, uv, bind, flip) => {
+    const first = [], e = 0.004; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const u = i / nu, v = j / nv, a = fn(min(u + e, 1), v), b = fn(max(u - e, 0), v), c = fn(u, min(v + e, 1)), d = fn(u, max(v - e, 0)); first.push(put(fn(u, v), mul(unit(cross(sub(a, b), sub(c, d))), flip ? -1 : 1), uv(u, v), bind)); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = first[j * (nu + 1) + i], b = a + 1, c = a + nu + 1, d = c + 1; out.idx.push(...(flip ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); }
+  };
+  for (const s of [-1, 1]) {
+    const E = k.ear, width = (v) => E.wide * (k.mouse ? sqrt(max(0, 1 - (v * 1.9 - 0.9) ** 2)) * 0.9 + 0.1 * (1 - v) : (1 - v ** 1.5) * (1 - 0.08 * v) + 0.004);
+    const ear = (thick) => (u, v) => { const a = (u * 2 - 1), w = width(v), x = a * w, y = v * E.high, z = E.cup * w * (a * a - 0.8) * (1 - v * 0.5) * -1 + thick * (1 - abs(a) ** 4) * (1 - v * 0.6); const q = [E.at[0] + x * 0.94 + y * E.lean, E.at[1] - 0.045 + y + x * -0.32, E.at[2] - x * 0.42 + z + y * E.back]; return [q[0] * s, q[1], q[2]]; };
+    const mine = [[s < 0 ? 11 : 12], [1]]; sheet(ear(0.014), 8, 8, back, mine, s > 0); sheet(ear(-0.004), 8, 8, inner, mine, s < 0);
+    if (!k.mouse) { const lid = (u, v) => { const x = s * (.092 + (u - .5) * .104), y = .893 + (v - .5) * .088; let z = -.80; while (z < -.40 && m.field(x, y, z) > .003) z += .0015; return [x, y, z - .006 + .065 + .012 * (2 * hypot(u - .5, v - .5)) ** 4]; }; sheet(lid, 8, 8, back, [[13], [1]], s > 0); }
+  }
+  const blade = (p, n, way, long, wide, uv, bind, droop = 0.25) => {
+    const side = unit(cross(way, n)), q = add(add(p, mul(way, long)), mul(n, -droop * long * 0.4)), a = put(add(p, mul(side, wide / 2)), n, uv, bind), b = put(add(p, mul(side, -wide / 2)), n, uv, bind), c = put(q, unit(add(n, mul(way, 0.3))), uv, bind); out.idx.push(a, b, c);
+  };
+  for (const s of [-1, 1]) for (let i = 0; i < 16 && !k.mouse; i++) { const E = k.ear; if (E.high < 0) break; const f = i / 15, p = [(E.at[0] - 0.045 + f * 0.05) * s, E.at[1] + 0.005 + chance.of(0, 0.05), E.at[2] - 0.035 + f * 0.01]; blade(p, [0, 0, -1], unit([s * chance.of(0.0, 0.7), 1, -0.25]), chance.of(0.05, 0.10), 0.006, tuftc(chance(), chance()), [[s < 0 ? 11 : 12], [1]]); }
+  if (!k.saddle) for (const s of [-1, 1]) for (let i = 0; i < 9; i++) {
+    const root = [s * (0.052 + i % 3 * 0.012), 0.806 - floor(i / 3) * 0.014, -0.700 + i % 3 * 0.012]; if (k.mouse) { root[1] -= 0.18; root[2] -= 0.02; }
+    let p = root; const way = unit([s, 0.10 * (1 - i / 4), 0.18 + noise(i * 3.1) * 0.25]); for (let q = 0; q < 3; q++) { const w = unit(add(way, [0, 0.10 - q * 0.13, q * 0.08])), l = 0.062 + noise(i, 5) * 0.022; const e = add(p, mul(w, l)), t = 0.0021 * (1 - q * 0.3), a = put(add(p, [0, t, 0]), [0, 0, -1], white(0.5, 0.5), HEAD), b = put(add(p, [0, -t, 0]), [0, 0, -1], white(0.5, 0.5), HEAD), c = put(e, [0, 0, -1], white(0.5, 0.5), HEAD); out.idx.push(a, b, c); p = e; }
+  }
+  if (k.hat) {
+    // a woollen hat that falls over to one side, with folds; its rim and bobble are fluffy
+    const line = [[0, 0.985, -0.43, 0.150], [0.004, 1.05, -0.425, 0.142], [0.022, 1.13, -0.405, 0.116], [0.066, 1.20, -0.375, 0.086], [0.135, 1.225, -0.34, 0.060], [0.195, 1.185, -0.31, 0.040], [0.218, 1.12, -0.30, 0.024]];
+    const spot = (v) => { const f = clamp(v) * (line.length - 1), i = min(floor(f), line.length - 2), t = f - i, a = line[max(i - 1, 0)], b = line[i], c = line[i + 1], d = line[min(i + 2, line.length - 1)]; return b.map((_, q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3)); };
+    const round_ = (fat, wave) => (u, v) => { const p = spot(v), q = spot(min(v + 0.02, 1)), o = spot(max(v - 0.02, 0)), w = unit(sub(q.slice(0, 3), o.slice(0, 3))), a = unit(cross(w, [0, 0, 1])), b = cross(w, a), r = p[3] * fat * (1 + wave * sin(v * 26 + sin(u * tau) * 1.4) * v), t = u * tau; return add(p.slice(0, 3), add(mul(a, cos(t) * r), mul(b, sin(t) * r * 0.96))); };
+    sheet(round_(1, 0.10), 16, 18, red, HEAD, false);
+    const rim = (u, v) => { const t = u * tau, r = 0.153 + 0.030 * cos(v * tau), y = 0.990 + 0.034 * sin(v * tau) + 0.012 * cos(t); return [cos(t) * r, y, -0.432 + sin(t) * r * 0.98]; };
+    sheet(rim, 20, 6, wool, HEAD, true);
+    const bob = [0.224, 1.085, -0.30], ball_ = (u, v) => { const a = u * tau, b = mix(0.05, PI - 0.05, v); return add(bob, [cos(a) * sin(b) * 0.046, cos(b) * 0.046, sin(a) * sin(b) * 0.046]); };
+    sheet(ball_, 12, 8, wool, HEAD, false);
+    for (let i = 0; i < 420; i++) { const u = chance(), v = chance(), t = u * tau, q = v * tau, n = [cos(t) * cos(q), sin(q), sin(t) * cos(q)]; blade(rim(u, v), n, unit(add(n, [chance.of(-.6, .6), chance.of(-.6, .4), chance.of(-.6, .6)])), chance.of(0.014, 0.028), 0.009, wool(chance(), chance()), HEAD); }
+    for (let i = 0; i < 150; i++) { const n = unit([chance.of(-1, 1), chance.of(-1, 1), chance.of(-1, 1)]); blade(add(bob, mul(n, 0.040)), n, unit(add(n, [chance.of(-.4, .4), chance.of(-.4, .4), chance.of(-.4, .4)])), chance.of(0.018, 0.034), 0.010, wool(chance(), chance()), HEAD); }
+  }
+  // fur that stands off the outline
+  const area = m.tris.map((t) => hypot(...cross(sub(m.pos[t[1]], m.pos[t[0]]), sub(m.pos[t[2]], m.pos[t[0]])))), sums = []; area.reduce((s, a, i) => sums[i] = s + a, 0);
+  const home = new Map(); list.forEach((c) => c.c.forEach((i) => home.set(i, c)));
+  for (let i = 0, made = 0; made < (k.blades ?? (k.mouse ? 500 : 1300)) && i < 30000; i++) {
+    const r = chance() * sums.at(-1); let lo = 0, hi = sums.length - 1; while (lo < hi) { const q = lo + hi >> 1; if (sums[q] < r) lo = q + 1; else hi = q; }
+    const t = m.tris[lo], u = sqrt(chance()), v = chance(), W = [1 - u, u * (1 - v), u * v], p = [0, 1, 2].map((q) => t.reduce((s, x, j) => s + m.pos[x][q] * W[j], 0)), n = unit([0, 1, 2].map((q) => t.reduce((s, x, j) => s + m.nor[x][q] * W[j], 0))), b = binds[t[0]], bone = strong(b);
+    if (k.mouse && ((isTail(bone)) || (isLeg(bone) && p[1] < 0.12))) continue;
+    let long = bone === 3 ? 0.022 : isLeg(bone) ? 0.024 : isTail(bone) ? 0.050 : 0.036;
+    if ((bone === 1 || bone === 2) && p[2] < -0.36 && p[1] < 0.80) long = 0.062;
+    if (bone === 3) { const face = ease(-0.54, -0.62, p[2]); if (face > 0.4) continue; if (p[1] < 0.88 && abs(p[0]) > 0.12) long = 0.040; }
+    if (p[1] < 0.05) continue;
+    const w = flow(p, bone), way = unit(add(add(sub(w, mul(n, dot(w, n))), mul(n, chance.of(0.12, 0.42))), [chance.of(-.22, .22), chance.of(-.22, .22), chance.of(-.22, .22)]));
+    blade(p, n, way, long * chance.of(0.7, 1.35), long * (k.fine ? 0.24 : 0.34), seat(home.get(lo), p), b); made++;
+  }
+  // a kitten's head is larger
+  if (k.grow !== 1 && k.grow) out.pos.forEach((p, i) => { let w = 0; for (let q = 0; q < 4; q++) if ([3, 11, 12, 13].includes(out.joints[i * 4 + q])) w += out.weights[i * 4 + q]; const c = BONE_HEAD(k), s = mix(1, k.grow, ease(0.2, 1, w)); out.pos[i] = add(c, mul(sub(p, c), s)); });
+  for (const j of [11, 12]) k.rig.bones[j][2] = add(BONE_HEAD(k), mul(sub(k.rig.bones[j][2], BONE_HEAD(k)), k.grow ?? 1));
+  const bones = k.rig.bones.map(([n, up, at]) => ({ name: n, up, at }));
+  figure(name, { ...out, pos: out.pos.flat(), nor: out.nor.flat(), bones, small: k.small ?? 2, pictures: { wide: size, high: size, color, normal } });
+  if (name === 'lila' || k.mouse) motions(k.mouse ? 'mouse_moves' : 'cat_moves', bones.length, clips(k.rig));
+}
+
+const wanted = process.argv.slice(2);
+for (const name of wanted.length ? wanted : Object.keys(ALL)) make(name);

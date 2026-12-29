@@ -1,0 +1,98 @@
+// How a cat moves. Paws are led along the ground and the legs are reckoned from them, so a paw that stands doesn't slide.
+// The order of the feet is a real cat's: a walk goes hind left, front left, hind right, front right; a trot goes on
+// diagonals; a gallop has one flight with the back stretched and one with it bent.
+import { clamp, ease, mix, unit, add, sub, mul, cross, dot } from './vendor/sculpt.mjs';
+const { sin, cos, asin, acos, atan2, hypot, abs, max, min, PI } = Math, tau = PI * 2;
+
+const qx = (a) => [sin(a / 2), 0, 0, cos(a / 2)], qy = (a) => [0, sin(a / 2), 0, cos(a / 2)], qz = (a) => [0, 0, sin(a / 2), cos(a / 2)];
+const times = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+const back = ([x, y, z, w]) => [-x, -y, -z, w];
+const apply = (q, v) => { const u = q.slice(0, 3), t = mul(cross(u, v), 2); return add(add(v, mul(t, q[3])), cross(u, t)); };
+const spin = ([y, z], a) => [y * cos(a) - z * sin(a), y * sin(a) + z * cos(a)];
+/** A bump that repeats with the clip: 1 at `at`, 0 further than `wide` from it. */
+const bump = (f, at, wide) => { const d = abs(((f - at + 1.5) % 1) - .5) / wide; return d < 1 ? (1 + cos(d * PI)) / 2 : 0; };
+/** There, stays, and back again, softly. */
+const hold = (f, from, to, soft = .04) => ease(from, from + soft, f) * (1 - ease(to - soft, to, f));
+
+/**
+ * A pose: `y`, `z` of the pelvis; `pitch` lifts the front; `loin` and `chest` bend the back on top of it; `roll`, `sway` (yaw of the pelvis, the
+ * chest goes against it); `neck`, `nose` pitch against the horizon; `look` left; `tilt` of the head; `tail` lift and side for each piece;
+ * `ears` [left, right] turned out; `lids` 0 to 1; `blades`: how far each shoulder blade is up and ahead; `paws`: `z` (ahead is less), `x`, `y`, `a` heel up, `t` toes.
+ */
+function solver({ bones, legs }) {
+  const B = bones.map((b) => b[2]);
+  return (p) => {
+    const turn = bones.map(() => [0, 0, 0, 1]), move = new Map(), sway = p.sway ?? 0, at0 = add(B[0], [p.x ?? 0, p.y ?? 0, p.z ?? 0]);
+    const loin = p.loin ?? 0, chest = p.chest ?? 0, pitch = p.pitch ?? 0;
+    turn[0] = times(qy(sway), times(qz(p.roll ?? 0), qx(pitch)));
+    turn[10] = times(qy(-sway * .9 + (p.bend ?? 0)), qx(loin)); turn[1] = times(qy(-sway * .9 + (p.bend ?? 0)), times(qz(-(p.roll ?? 0) * 1.6), qx(chest)));
+    const world = [turn[0]], place = [at0]; for (const j of [10, 1]) { const up = bones[j][1]; world[j] = times(world[up], turn[j]); place[j] = add(place[up], apply(world[up], sub(B[j], B[up]))); }
+    const all = pitch + loin + chest, neck = p.neck ?? 0, nose = p.nose ?? 0, look = p.look ?? 0;
+    turn[2] = times(qy(look * .4 + sway * .8), qx(neck - all)); turn[3] = times(qy(look * .6), times(qz(p.tilt ?? 0), qx(nose - neck)));
+    for (let i = 0; i < 6; i++) { const [up, side] = p.tail?.[i] ?? [0, 0]; turn[4 + i] = times(qy(side), qx(-up)); }
+    const [el, er] = p.ears ?? [0, 0]; turn[11] = times(qy(el), qz(el * .35)); turn[12] = times(qy(-er), qz(-er * .35));
+    move.set(0, at0); move.set(13, add(sub(B[13], B[3]), [0, 0, -.065 * (p.lids ?? 0)]));
+    legs.forEach((l, i) => {
+      const up = l.hind ? 0 : 1, w = p.paws?.[i] ?? {}, blade = l.hind ? [0, 0] : p.blades?.[i] ?? [0, 0], [hip, knee, hock, toe] = l.at, pitchUp = l.hind ? pitch : all;
+      const off = add(sub(hip, B[up]), [0, blade[0], -blade[1]]); if (!l.hind) move.set(l.bone, off);
+      const from = add(place[up], apply(world[up], off)), a = -(w.a ?? 0), heel = spin([hock[1] - toe[1], hock[2] - toe[2]], a);
+      const goal = [toe[0] + (w.x ?? 0), toe[1] + (w.y ?? 0) + heel[0], toe[2] + (w.z ?? 0) + heel[1]], g = apply(back(world[up]), sub(goal, from));
+      const wide = hypot(g[0], g[1]), out = atan2(g[0], -g[1]) - asin(clamp((hock[0] - hip[0]) / wide, -1, 1)), G = apply(qz(-out), g);
+      const d1 = [knee[1] - hip[1], knee[2] - hip[2]], d2 = [hock[1] - knee[1], hock[2] - knee[2]], L1 = hypot(...d1), L2 = hypot(...d2), far = clamp(hypot(G[1], G[2]), abs(L1 - L2) + .03, (L1 + L2) * .995), dir = atan2(G[2], G[1]);
+      const open = acos(clamp((L1 * L1 + far * far - L2 * L2) / (2 * L1 * far), -1, 1)), t1 = dir + (l.hind ? 1 : -1) * open, k = [cos(t1) * L1, sin(t1) * L1], f = [cos(dir) * far, sin(dir) * far], t2 = atan2(f[1] - k[1], f[0] - k[0]);
+      const r1 = t1 - atan2(d1[1], d1[0]), r2 = t2 - atan2(d2[1], d2[0]);
+      turn[l.bone] = times(qz(out), qx(r1)); turn[l.bone + 1] = qx(r2 - r1); turn[l.bone + 2] = qx(a - pitchUp - r2);
+      if (l.hind) turn[l.bone + 3] = qx(-(w.t ?? 0) - a);
+    });
+    return { turn, move };
+  };
+}
+
+/** Where a paw is. `c`: when it comes down; `duty`: how long it stands; `T`: metres it goes back under the body meanwhile. */
+function step(f, c, { duty, T, lift, mid = 0, fold = 1, hind }) {
+  const q = (((f - c) % 1) + 1) % 1;
+  if (q < duty) { const s = q / duty; return { z: mid + T * (s - .5), y: 0, a: .60 * ease(.62, 1, s) + (hind ? -.10 : .0) * (1 - ease(0, .3, s)), t: 0, s, down: true }; }
+  const s = (q - duty) / (1 - duty), v = T / duty * (1 - duty) * .55, s2 = s * s, s3 = s2 * s;
+  // it leaves and meets the ground as fast as the ground goes by
+  const z = (2 * s3 - 3 * s2 + 1) * .5 * T + (s3 - 2 * s2 + s) * v + (-2 * s3 + 3 * s2) * -.5 * T + (s3 - s2) * v;
+  const bent = fold * (hind ? .75 : 1.35) * sin(PI * clamp(s * 1.25) ** .8);
+  return { z: mid + z, y: lift * sin(PI * s ** .85) ** 1.2, a: mix(.60, hind ? -.10 : 0, ease(0, .75, s)) + bent, t: (hind ? .5 : 0) * bent, s, down: false };
+}
+const blade = (q) => (q.down ? [.026 * sin(PI * q.s), .045 * (.5 - q.s) * 2] : [-.010 * sin(PI * q.s), .045 * -cos(PI * q.s)]);
+/** Each piece follows the one before it a little later, as a rope does. */
+const tail = (t, { up = [0, 0, 0, 0, 0, 0], side = 0, lift = 0, lag = .55, turns = 1 }) => up.map((u, i) => [u + lift * sin(t * turns - i * lag) * (.5 + i * .12), side * sin(t * turns - i * lag) * (.4 + i * .16)]);
+
+export function clips(rig) {
+  const solve = solver(rig), turned = (v) => v;
+  const clip = (name, seconds, n, pose) => {
+    const all = Array.from({ length: n + 1 }, (_, i) => solve(pose(i / n * tau, i / n))), turns = new Map(), moves = new Map();
+    for (const j of all[0].move.keys()) moves.set(j, all.map((a) => turned(a.move.get(j))));
+    rig.bones.forEach((_, b) => { let was = null; turns.set(b, all.map((a) => { let [x, y, z, w] = a.turn[b], r = [x, y, z, w]; if (was && r.reduce((s, v, i) => s + v * was[i], 0) < 0) r = r.map((v) => -v); return was = r; })); });
+    return { name, seconds, turns, moves };
+  };
+  const walk = (f) => [.25, .75, 0, .5].map((c, i) => step(f, c, { duty: .64, T: .36, lift: i < 2 ? .060 : .045, mid: i < 2 ? -.01 : -.02, hind: i > 1 }));
+  const trot = (f) => [.5, 0, .02, .52].map((c, i) => step(f, c, { duty: .40, T: .46, lift: i < 2 ? .095 : .080, mid: i < 2 ? -.03 : -.03, hind: i > 1 }));
+  const gallop = (f) => [.60, .49, .06, 0].map((c, i) => step(f, c, { duty: .23, T: .52, lift: i < 2 ? .15 : .13, mid: i < 2 ? -.05 : -.10, hind: i > 1, fold: 1.1 }));
+  const sitting = { y: -.30, z: -.05, pitch: .62, loin: .05, chest: .0, neck: .16, blades: [[-.08, 0], [-.08, 0]], tail: [[-.10, .30], [0, .45], [-.05, .50], [-.28, .50], [-.31, .45], [-.60, .30]], paws: [{ z: .10 }, { z: .10 }, { z: -.205, x: -.02 }, { z: -.205, x: .02 }] };
+  const curl = [.25, .10, -.10, -.35, -.45, -.40];
+  return [
+    // breath, a glance to each side, weight from hip to hip, an ear that turns by itself, a slow blink
+    clip('Stand', 8, 64, (t, f) => { const l = hold(f, .12, .34, .05), r = hold(f, .55, .80, .05), breath = sin(t * 3); return { x: .010 * (l - r), y: -.022 + .003 * breath, roll: .030 * (l - r), chest: .008 * breath, look: .50 * l - .42 * r, tilt: .06 * l - .10 * r, neck: .02 * breath + .05 * r, nose: .02 - .10 * l, ears: [.5 * bump(f, .47, .02) + .35 * r, .5 * bump(f, .90, .02) + .35 * l], lids: max(bump(f, .10, .012), bump(f, .53, .025), bump(f, .86, .012)), tail: tail(t, { up: curl, side: .16, turns: 2, lag: .7 }), paws: [{ z: .015 }, { z: -.025 }, { z: .02 }, { z: -.03 }] }; }),
+    clip('Walk', 1, 32, (t, f) => { const paws = walk(f); return { x: .008 * cos(t), y: -.040 + .007 * cos(t * 2 - .6), roll: .045 * cos(t - .7), sway: .060 * sin(t - .4), loin: .015 * sin(t * 2), chest: -.02, neck: -.10 + .02 * sin(t * 2), nose: .01 * sin(t * 2 + 1), tail: tail(t, { up: curl, side: .13, lift: .03 }), blades: paws.slice(0, 2).map(blade), paws }; }),
+    clip('Trot', 1, 32, (t, f) => { const paws = trot(f); return { y: -.052 + .024 * cos(t * 2 - tau * .42 * 2), roll: .022 * cos(t), sway: .040 * sin(t), loin: .035 * sin(t * 2), chest: -.030 * sin(t * 2 + .4), neck: -.06 - .02 * sin(t * 2), nose: .02 * sin(t * 2), ears: [.12, .12], tail: tail(t, { up: [-.10, .02, .06, 0, -.10, -.16], side: .08, lift: .05 }), blades: paws.slice(0, 2).map(blade), paws }; }),
+    clip('Run', 1, 40, (t, f) => { const paws = gallop(f), bent = cos(t - tau * .86); return { y: -.070 + .042 * cos(t * 2 - tau * .70), z: -.02 * bent, pitch: .24 * bent - .02 + .07 * sin(t - .4), loin: -.23 * bent, chest: -.20 * bent, neck: -.20 + .08 * bent, nose: .03 * sin(t), ears: [.45, .45], tail: tail(t, { up: [-.42, -.10, -.02, .02, .04, .02], lift: -.17, side: .03, lag: .6 }), blades: paws.slice(0, 2).map(blade).map(([a, b]) => [a, b * 1.3]), paws }; }),
+    // the hind legs throw it up, everything is drawn in, then the front paws reach for the ground
+    clip('Jump', .92, 28, (t, f) => { const push = 1 - ease(.04, .26, f), reach = ease(.50, .88, f), tuck = 1 - max(push, reach); return { y: -.01, pitch: .42 * push + .10 * tuck - .30 * reach, loin: -.22 * tuck + .10 * push + .05 * reach, chest: -.18 * tuck + .08 * push, neck: .10 * push - .15 * reach, nose: -.18 * reach, ears: [.2, .2], tail: tail(f * 4, { up: [mix(-.5, .5, reach), .05, .05, .05, 0, 0], lift: .08 }), paws: [0, 1, 2, 3].map((i) => (i < 2 ? { z: -.10 * push + .04 * tuck - .15 * reach + i * .025, y: .23 * push + .20 * tuck + .02 * reach, a: 1.5 * max(push * .8, tuck) } : { z: .25 * push - .16 * tuck - .16 * reach + (i - 2) * .03, y: .0 * push + .19 * tuck + .15 * reach, a: .85 * push + .5 * tuck + .2 * reach, t: .7 * push + .3 * tuck })) }; }),
+    clip('Land', .42, 20, (t, f) => { const dip = sin(PI * f ** .55), rear = 1 - ease(0, .42, f); return { y: -.03 - .105 * dip + .05 * rear, pitch: -.20 * rear + .05 * dip, loin: -.16 * dip * (1 - rear), chest: -.10 * dip, neck: -.18 * dip, nose: -.05 * rear, ears: [.2 * dip, .2 * dip], tail: tail(f * 3, { up: [.35 * rear + .1, .1, 0, -.1, -.2, -.2], lift: .06 }), blades: [[.05 * dip, 0], [.05 * dip, 0]], paws: [{ z: -.08 * (1 - f) }, { z: -.05 * (1 - f) }, { z: -.13 * (1 - f), y: .09 * rear }, { z: -.10 * (1 - f), y: .09 * rear }] }; }),
+    // legs braced, one hind paw that keeps losing its hold, the tail for balance
+    clip('Slide', 1.2, 28, (t) => ({ y: -.115 + .008 * sin(t * 2), pitch: .07, loin: -.05, x: .012 * sin(t), roll: .06 * sin(t), sway: .05 * sin(t + .6), neck: .05, nose: 0, ears: [.4, .4], tail: tail(t, { up: [-.05, .05, .1, .05, 0, 0], side: .24, turns: 1 }), paws: [{ z: -.13 + .012 * sin(t * 2), x: -.035 }, { z: -.10 - .012 * sin(t * 2), x: .035 }, { z: -.02 + .03 * sin(t * 3), x: -.045 }, { z: .035 + .02 * sin(t * 2), x: .045 }] })),
+    clip('Sit', 8, 64, (t, f) => { const l = hold(f, .10, .36, .05), r = hold(f, .56, .78, .05), breath = sin(t * 3); return { ...sitting, y: sitting.y + .002 * breath, chest: sitting.chest + .010 * breath, look: .60 * l - .5 * r, tilt: .14 * hold(f, .60, .76), nose: .05 - .06 * l, ears: [.5 * bump(f, .44, .018) + .3 * r, .5 * bump(f, .88, .018) + .3 * l], lids: max(bump(f, .08, .012), bump(f, .50, .05), bump(f, .82, .012)), tail: sitting.tail.map(([a, b], i) => [a + (i > 3 ? .16 * max(0, sin(t * 4)) : 0), b + (i > 3 ? .18 * sin(t * 2) : 0)]) }; }),
+    clip('Sniff', 2, 40, (t) => ({ y: -.055, pitch: -.10, loin: -.02, chest: -.12, neck: -.95 + .04 * sin(t * 2), nose: -.55 + .05 * sin(t * 6), look: .22 * sin(t), ears: [.05 * sin(t * 3), -.05 * sin(t * 3)], tail: tail(t, { up: curl, side: .22 }), paws: [{ z: -.06, a: .2 }, { z: .03 }, { z: -.02 }, { z: .02 }] })),
+    // licks a paw four times, then draws it over its ear twice
+    clip('Groom', 4, 80, (t, f) => { const lick = hold(f, .02, .50, .06), wipe = hold(f, .50, .98, .06), l = sin(f * tau * 8), w = sin(f * tau * 4); return { ...sitting, look: -.18 * lick - .10 * wipe, tilt: .16 * lick - .24 * wipe, neck: .10 - .30 * lick - .20 * wipe, nose: -.42 * lick + .10 * lick * l - .34 * wipe + .08 * wipe * w, lids: max(lick, wipe) * .95, ears: [0, .55 * wipe * (.5 + .5 * w)], blades: [[-.08, 0], [-.02, .05]], paws: [sitting.paws[0], { z: .10 - .09 * lick - .07 * wipe, x: -.055 * lick - .02 * wipe, y: .30 * lick + (.36 + .06 * w) * wipe, a: .5 * lick + .3 * wipe }, ...sitting.paws.slice(2)] }; }),
+    // front down and out, rump up, toes spread, a long shake of the back
+    clip('Stretch', 3, 60, (t, f) => { const s = hold(f, .02, .98, .28), k = s * sin(f * tau * 6) * .012; return { y: -.01 + .01 * s, z: .05 * s, pitch: -.40 * s + k, loin: .10 * s, chest: .06 * s, neck: .10 * s, nose: .16 * s, lids: s, ears: [.4 * s, .4 * s], tail: tail(t, { up: curl.map((c) => c + .16 * s), side: .05 }), blades: [[.05 * s, .06 * s], [.05 * s, .06 * s]], paws: [{ z: -.30 * s }, { z: -.27 * s }, { z: .02 }, { z: -.01 }] }; }),
+    // low, with a hunter's wriggle, before it leaps after something
+    clip('Crouch', 1, 24, (t) => ({ y: -.185, x: .014 * sin(t * 2), pitch: -.10, loin: .03, chest: .05, roll: .05 * sin(t * 2), sway: .06 * sin(t * 2), neck: -.32, nose: .02, ears: [-.12, -.12], tail: tail(t, { up: [-.75, -.05, 0, .05, .1, .1], side: .22, turns: 1 }), blades: [[.055, .01], [.055, -.01]], paws: [{ z: -.10 }, { z: -.03 }, { z: -.06 + .012 * sin(t * 2) }, { z: -.02 - .012 * sin(t * 2) }] })),
+  ];
+}

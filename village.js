@@ -22,6 +22,8 @@ export const cottageResidents = cottages.filter(cottage => cottage.id !== 'marle
   hair: ['#7a4f3b', '#393239', '#514138', '#a26946', '#76695f', '#3d3031'][index]
 }));
 
+export const lampPosts = [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [4, 15.6], [16, 12]];
+
 export const frozenLake = { id: 'frozen-lake', name: 'Frozen Lake', x: 1.5, z: 7, rx: 8.45, rz: 7.45, y: .88 };
 export const villageFirs = [
   [-8, 12, 8.1], [-12, -13, 6.4], [-10, -18, 6], [-12, -23, 7.1], [-12, -34, 6.1],
