@@ -7,7 +7,7 @@ import { addLanternHalos, nearChasePath, plantWinterVerge } from './winter-scene
 import { noise } from './noise.js';
 import { makeCottage, animateHearths } from './cottages.js?v=15';
 import { plantEvergreens } from './evergreens.js?v=16';
-import { addTreeShadows, landscapeHeight } from './winter-look.js?v=16';
+import { addSnowClumps, addTreeShadows, landscapeHeight, makePawprints } from './winter-look.js?v=16';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -140,6 +140,8 @@ export async function createWorld(host, season = christmas) {
   scene.add(moon);
   makeGround(scene, season, lowPower);
   makeFrozenLake(scene, lowPower);
+  addSnowClumps(scene, lowPower);
+  const pawprints = makePawprints(scene, lowPower);
   const buildings = cottages.map(c => {
     const { interior } = makeCottage(scene, c);
     const door = cottagePoint(c, 0, c.d / 2);
@@ -420,6 +422,7 @@ export async function createWorld(host, season = christmas) {
       camera.lookAt(centerX - dx * ahead, viewHeight + .89 - pitch * .72 + runnerBlend * .22 - groomBlend * .26, centerZ - dz * ahead);
       camera.updateMatrixWorld();
       cameraReady = true;
+      pawprints(player, kitten);
       snow(reduced ? 0 : dt, time);
       canopySnow(state.treeSnow, time, reduced);
       digSnow(state.digSnow, time, reduced);
