@@ -51,6 +51,8 @@ let previousMap;
 let lastGroom = -20;
 let visitedIce = false;
 let tigerBlockedTime = 0;
+let tigerPounce = null;
+let nextTigerPounce = 0;
 let exitedChase;
 let lastRoom, houseBannerUntil = 0;
 const lilRibbon = houseTasks.find(task => task.decoration === 'ribbon');
@@ -517,6 +519,7 @@ function shakeNearbyTree() {
 }
 
 function startChase(point) {
+  landTigerPounce();
   const focus = point.id === cheese.id ? { x: point.x + .45, z: point.z + .50 } :
     point.decoration || point.icePrank ? point : { x: point.x - .84, z: point.z + .39 };
   state.chase = { point, focus, time: 0, stoppedTime: 0, limit: state.bond <= lowBond || state.mischiefLevel >= 60 ? 2.35 : 3.8 };
@@ -564,6 +567,7 @@ function advanceCleanupWarning() {
 }
 
 function startHouseEscort(resident, mess) {
+  landTigerPounce();
   const cottage = resident.cottage;
   state.ownerWarnings.add(mess.id);
   save();
@@ -626,6 +630,50 @@ function advanceHouseEscort(dt) {
   notify('Back outside', inside ? 'The neighbor shooed both cats out' : 'You made it outside', 'Tiger can come back when things have calmed down.');
 }
 
+function landTigerPounce() {
+  if (!tigerPounce) return;
+  const { kitten } = state;
+  kitten.y = landingHeightAt(kitten.x, kitten.z, tigerPounce.floor);
+  kitten.grounded = true;
+  kitten.moving = false;
+  tigerPounce = null;
+}
+
+function startTigerPounce(room) {
+  const { kitten, player } = state;
+  const heading = Math.atan2(player.x - kitten.x, player.z - kitten.z);
+  for (const offset of [1.2, -1.2, 0]) {
+    const angle = heading + offset;
+    const dx = 1.05 * Math.sin(angle);
+    const dz = 1.05 * Math.cos(angle);
+    const clear = [.25, .5, .75, 1].every(f => {
+      const x = kitten.x + dx * f, z = kitten.z + dz * f;
+      return distance(player, { x, z }) >= .68 &&
+        cottageAt(x, z) === room && walkable(x, z, .27, kitten.y) &&
+        Math.abs(landingHeightAt(x, z, kitten.y) - kitten.y) < .08;
+    });
+    if (!clear) continue;
+    tigerPounce = { x: kitten.x, z: kitten.z, dx, dz, floor: kitten.y, age: 0 };
+    kitten.facing = angle;
+    kitten.settled = false;
+    tigerBlockedTime = tigerSpeed = 0;
+    return;
+  }
+}
+
+function advanceTigerPounce(dt) {
+  const { kitten } = state;
+  const hop = tigerPounce;
+  hop.age += dt;
+  const progress = Math.min(1, hop.age / .48);
+  kitten.x = hop.x + hop.dx * progress;
+  kitten.z = hop.z + hop.dz * progress;
+  kitten.y = hop.floor + Math.sin(progress * Math.PI) * .42;
+  kitten.grounded = false;
+  kitten.moving = true;
+  if (progress === 1) landTigerPounce();
+}
+
 function advanceTiger(dt) {
   const { kitten, player, chase } = state;
   kitten.sniff = false;
@@ -672,6 +720,18 @@ function advanceTiger(dt) {
   const kittenRoom = cottageAt(kitten.x, kitten.z);
   const sameFloor = upstairs(kittenRoom, kitten.y) === upstairs(playerRoom, player.y);
   const gap = distance(kitten, player);
+  if (!tigerPounce && state.mischiefLevel > 75 && elapsed >= nextTigerPounce &&
+      elapsed >= state.calmUntil && !state.houseEscort && !state.cleanupWarning &&
+      player.grounded && kitten.grounded &&
+      kittenRoom === playerRoom && sameFloor && gap >= .68 && gap < 2.7 &&
+      Math.abs(kitten.y - player.y) < .4) {
+    startTigerPounce(kittenRoom);
+    nextTigerPounce = elapsed + (tigerPounce ? 1.4 : .35);
+  }
+  if (tigerPounce) {
+    advanceTigerPounce(dt);
+    return;
+  }
   const lastStep = trail[trail.length - 1];
   const target = player.grounded ? player : lastStep;
   if (target && player.grounded && !player.moving && gap < 2.7 && kittenRoom === playerRoom &&
@@ -755,6 +815,7 @@ function advanceTiger(dt) {
 }
 
 function startRunner(id) {
+  landTigerPounce();
   const course = courses[id];
   state.run = createRun(course);
   state.run.returnTo = { player: { ...state.player }, kitten: { ...state.kitten }, yaw: state.yaw, pitch: state.pitch };
@@ -879,6 +940,7 @@ function tasks() {
       [...snowbanks].sort((a, b) => distance(kitten, a) - distance(kitten, b)).find(bank => distance(kitten, bank) < 13) :
       snowbanks.find(bank => !state.snowRescued.has(bank.id) && distance(player, bank) < 3.75 && distance(kitten, bank) < 4.5);
     if (snowbank) {
+      landTigerPounce();
       const from = { x: kitten.x, z: kitten.z };
       state.snowHide = { bank: snowbank, lowBond: low, from, forks: createTrackForks(snowbank, from),
         forkIndex: 0, time: 0, hidden: false, scoops: 0 };
@@ -1055,6 +1117,7 @@ function groomingAction() {
 
 function groomTiger() {
   if (!playing || panel.open || portrait || !groomingAction()) return;
+  landTigerPounce();
   const snow = state.snowyTiger;
   const interrupted = Boolean(state.chase);
   if (interrupted) finishChase(true);
