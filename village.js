@@ -48,7 +48,8 @@ export function lakeEdge(angle) {
   };
 }
 
-function lakeDistance(x, z) {
+/** 1 at the shore, more on land. */
+export function lakeDistance(x, z) {
   const dx = (x - frozenLake.x) / frozenLake.rx, dz = (z - frozenLake.z) / frozenLake.rz;
   const distance = Math.hypot(dx, dz);
   return distance > 1.35 ? distance : distance / shoreline(Math.atan2(dz, dx));

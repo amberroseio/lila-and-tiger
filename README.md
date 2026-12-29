@@ -22,15 +22,20 @@ There are no shadow maps and no lights to work out while you play. A set of Node
 
 Needles, leaves and grass (`foliage.js`) grow near the camera and thin out with distance. `detail.js` holds one range for all these distances: the game shortens it by itself on a device that cannot keep up, and lengthens it again when it can. One wind (`wind.js`) moves them all, along with loose leaves, drifting snow and chimney smoke; it stops when the system asks for reduced motion. Footprints (`imprints.js`) are normal and depth maps that light the snow again, so they read as dents.
 
+Every surface is physically based. `matter-kinds.js` lists fifteen materials with their roughness, metal and sheen, `art/matter.mjs` draws the relief, tone and roughness of each, and `matter.js` lets the sun, the sky or the room fall on them. A model carries the material of every corner, chosen by the name of its part. On a tablet this reaches only the things nearby.
+
+What stays in place has its shadow in `assets/snow.jpg`. Place new things in `yard.js`, so that the game and `art/ground.mjs` both know them. What moves or comes and goes throws its shadow through `shadows.js`. `spray.js` holds the snow that flies when a cat runs through a mound.
+
 The scripts need Node 22 or later and nothing else. Run the ones whose models you changed:
 
 ```sh
-node art/ground.mjs                 # the snow, paths and ice
 node art/cottages.mjs               # houses and rooms
 node art/nature.mjs                 # trees, hills and small plants
 node art/things.mjs                 # lamps, Marley, the snowman and other objects
 node art/creatures.mjs lila tiger   # name the animals to build; all share the moves in gaits.mjs
+node art/matter.mjs                 # relief and roughness of all materials
 node art/sky.mjs
+node art/ground.mjs                 # the snow and its shadows; after houses, trees and things
 ```
 
 `art/faces.png` holds the cats' face pictures that the models wear. `art/vendor` holds a modeling library under the MIT license; see `art/vendor/LICENSE-MIT`.

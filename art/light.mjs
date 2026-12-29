@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Tree, unit, cross, add, mul, dot } from './vendor/sculpt.mjs';
+import { KINDS, WAYS, kindOf, wayOf } from '../matter-kinds.js';
 const { sin, cos, abs, min, max, sqrt, hypot, PI, round, floor } = Math;
 
 /** Towards the sun. It stands low in the west, so that shadows are long and every drift shows. */
@@ -33,7 +34,7 @@ export function lit(tree, p, n, { lamps = [], sun = SUN, inside = null, ways = F
   }
   if (!inside) {
     const s = dot(n, sun);
-    if (s > -0.21) { let open = 0; for (let i = 0; i < soft; i++) { const j = [0, 1, 2].map((k) => (hash(seed * 3.1 + i * 7.7 + k) - 0.5) * 0.045); if (!tree.hits(o, unit(add(sun, j)), 90)) open++; } open /= soft; for (let k = 0; k < 3; k++) sum[k] += SUN_COLOR[k] * open * max(0, (s + WRAP[k]) / (1 + WRAP[k])); }
+    if (s > -0.21) { let open = 0; for (let i = 0; i < soft; i++) { const j = [0, 1, 2].map((k) => (hash(seed * 3.1 + i * 7.7 + k) - 0.5) * 0.045); if (!tree.hits(o, unit(add(sun, j)), 90)) open++; } open /= soft; sum.open = open; for (let k = 0; k < 3; k++) sum[k] += SUN_COLOR[k] * open * max(0, (s + WRAP[k]) / (1 + WRAP[k])); }
   }
   for (const [i, l] of lamps.entries()) {
     const to = [l.at[0] - p[0], l.at[1] - p[1], l.at[2] - p[2]], d = hypot(...to); if (d > l.reach) continue;
@@ -55,9 +56,28 @@ function cut(s, most) {
   s.idx = out;
 }
 
+/** For every corner what its piece is made of, which way the grain runs in it, and a number of the piece: 4, 4 and 8 bits. */
+function matterOf(s) {
+  const k = kindOf(s.name) === 9 && s.glow ? 10 : kindOf(s.name), n = s.pos.length / 3, out = new Uint16Array(n).fill(k); if (!KINDS[k].grain) return out;
+  // corners in one place belong together, and so do those of one triangle: that makes a board
+  const own = new Map(), top = new Int32Array(n), up = (i) => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
+  for (let i = 0; i < n; i++) { const key = [0, 1, 2].map((a) => round(s.pos[i * 3 + a] * 2000)).join(); if (!own.has(key)) own.set(key, i); top[i] = own.get(key); }
+  for (let i = 0; i < s.idx.length; i += 3) { const a = up(s.idx[i]); top[up(s.idx[i + 1])] = a; top[up(s.idx[i + 2])] = a; }
+  const pieces = new Map(); for (const i of new Set(s.idx)) { const t = up(i); if (!pieces.has(t)) pieces.set(t, []); pieces.get(t).push(i); }
+  let number = 0;
+  for (const list of pieces.values()) {
+    const mid = [0, 1, 2].map((a) => list.reduce((t, i) => t + s.pos[i * 3 + a], 0) / list.length); let best = [0, 1, 0], long = -1;
+    for (const w of WAYS) { let low = 1e9, high = -1e9; for (const i of list) { const d = [0, 1, 2].reduce((t, a) => t + (s.pos[i * 3 + a] - mid[a]) * w[a], 0); low = min(low, d); high = max(high, d); } if (high - low > long * 1.02) { long = high - low; best = w; } }
+    // a slanting beam is longest from corner to corner: the mean of its squares tells the way better
+    let v = best; for (let r = 0; r < 24; r++) { const t = [0, 0, 0]; for (const i of list) { const q = [0, 1, 2].map((a) => s.pos[i * 3 + a] - mid[a]), d = dot(q, v); for (let a = 0; a < 3; a++) t[a] += q[a] * d; } if (!(hypot(...t) > 1e-9)) break; v = unit(t); }
+    const code = k + 16 * wayOf(v) + 256 * (number++ * 37 % 256); for (const i of list) out[i] = code;
+  }
+  return out;
+}
+
 /**
  * Lights every corner and writes assets/NAME.bin: a line of JSON, then numbers. A part has places in 16 bits and colours in 8 (their
- * root, so that the dark keeps its steps). Parts named in `keep` stay unlit and get normals: the game lights them. Those in `apart` are lit,
+ * root, so that the dark keeps its steps). In the fourth number of each lie its material, the number of its piece and how much sun it gets. Parts named in `keep` stay unlit and get normals: the game lights them. Those in `apart` are lit,
  * but stay parts of their own: the game grows leaves or needles from them.
  */
 export function bake(m, { turn = 0, lamps = [], inside = null, most = 0, ground = 0, far, ways, gain = 1, keep = [], split = null, drop = true, apart = [] } = {}) {
@@ -66,11 +86,11 @@ export function bake(m, { turn = 0, lamps = [], inside = null, most = 0, ground 
   const tris = soup(m.stuffs); if (ground !== null) for (const q of [[-60, 60, 60, 60, 60, -60], [-60, 60, 60, -60, -60, -60]]) tris.push(q[0], ground, q[1], q[2], ground, q[3], q[4], ground, q[5]);
   const tree = new Tree(Float32Array.from(tris));
   for (const s of m.stuffs) {
-    if (!s.idx.length) continue; const n = s.pos.length / 3, light = !s.glow && !keep.includes(s.name), col = new Float32Array(n * 3), dead = new Uint8Array(n), used = new Set(s.idx);
-    for (const i of used) { const p = s.pos.slice(i * 3, i * 3 + 3), nn = s.nor.slice(i * 3, i * 3 + 3); let l = [1, 1, 1]; if (light) { l = lit(tree, p, nn, { lamps, sun, inside, far, ways, seed: i % 977, turn }); if (max(...l) < 0.012 || (ground !== null && p[1] < ground - 0.3)) dead[i] = 1; } for (let k = 0; k < 3; k++) col[i * 3 + k] = s.col[i * 3 + k] * s.color[k] * (light ? l[k] * gain : s.glow ? s.glow * 1.5 : 1); }
+    if (!s.idx.length) continue; const n = s.pos.length / 3, light = !s.glow && !keep.includes(s.name), col = new Float32Array(n * 3), kinds = matterOf(s), sunny = new Uint8Array(n), dead = new Uint8Array(n), used = new Set(s.idx);
+    for (const i of used) { const p = s.pos.slice(i * 3, i * 3 + 3), nn = s.nor.slice(i * 3, i * 3 + 3); let l = [1, 1, 1]; if (s.glow) sunny[i] = 127 * (lit(tree, p, nn, { sun, inside, ways: [] }).open ?? 0); if (light) { l = lit(tree, p, nn, { lamps, sun, inside, far, ways, seed: i % 977, turn }); sunny[i] = 127 * (l.open ?? 0); if (max(...l) < 0.012 || (ground !== null && p[1] < ground - 0.3)) dead[i] = 1; } for (let k = 0; k < 3; k++) col[i * 3 + k] = s.col[i * 3 + k] * s.color[k] * (light ? l[k] * gain : s.glow ? s.glow * 1.5 : 1); }
     const idx = []; for (let i = 0; i < s.idx.length; i += 3) if (!drop || !(dead[s.idx[i]] && dead[s.idx[i + 1]] && dead[s.idx[i + 2]])) idx.push(s.idx[i], s.idx[i + 1], s.idx[i + 2]);
-    const kind = apart.includes(s.name) ? s.name : light || s.glow ? 'baked' : s.name; let part = parts.find((q) => q.name === kind); if (!part) parts.push(part = { name: kind, pos: [], col: [], nor: [], idx: [], lit: !light && !s.glow });
-    const first = part.pos.length / 3; for (const v of s.pos) part.pos.push(v); for (const v of col) part.col.push(v); for (const v of s.nor) part.nor.push(v); for (const i of idx) part.idx.push(i + first);
+    const kind = apart.includes(s.name) ? s.name : light || s.glow ? 'baked' : s.name; let part = parts.find((q) => q.name === kind); if (!part) parts.push(part = { name: kind, pos: [], col: [], nor: [], kind: [], sunny: [], idx: [], lit: !light && !s.glow });
+    const first = part.pos.length / 3; for (const v of s.pos) part.pos.push(v); for (const v of col) part.col.push(v); for (const v of s.nor) part.nor.push(v); for (const v of kinds) part.kind.push(v); for (const v of sunny) part.sunny.push(v); for (const i of idx) part.idx.push(i + first);
   }
   return write(m.name, split ? parts.flatMap((p) => cutUp(p, split)) : parts);
 }
@@ -87,11 +107,11 @@ export function write(name, parts, more = {}) {
   for (const p of parts) {
     const big = p.pos.reduce((a, v) => max(a, abs(v)), 0.001), seen = new Map(), order = [], idx = [];
     for (let t = 0; t < p.idx.length; t += 3) {
-      const tri = [0, 1, 2].map((k) => { const i = p.idx[t + k], q = [0, 1, 2].map((a) => round(p.pos[i * 3 + a] / big * 32767)), cc = p.col ? [0, 1, 2].map((a) => max(0, min(255, round(sqrt(max(0, p.col[i * 3 + a]) / RANGE) * 255)))) : [], nn = p.lit ? [0, 1, 2].map((a) => round(p.nor[i * 3 + a] * 127)) : [], uv = p.uv ? [round(p.uv[i * 2] * 65535), round(p.uv[i * 2 + 1] * 65535)] : [], bw = p.bones ? [p.bones.slice(i * 4, i * 4 + 4), p.weights.slice(i * 4, i * 4 + 4)] : null, key = [...q, ...cc.map((v) => v >> 1), ...nn, ...uv, ...(bw ? bw[0] : [])].join(); let at = seen.get(key); if (at === undefined) { at = order.length; seen.set(key, at); order.push([q, cc, nn, uv, bw]); } return at; });
+      const tri = [0, 1, 2].map((k) => { const i = p.idx[t + k], q = [0, 1, 2].map((a) => round(p.pos[i * 3 + a] / big * 32767)), cc = p.col ? [0, 1, 2].map((a) => max(0, min(255, round(sqrt(max(0, p.col[i * 3 + a]) / RANGE) * 255)))) : [], nn = p.nor ? [0, 1, 2].map((a) => round(p.nor[i * 3 + a] * 127)) : [], more = p.kind ? [p.kind[i], p.sunny[i]] : [0, 0], uv = p.uv ? [round(p.uv[i * 2] * 65535), round(p.uv[i * 2 + 1] * 65535)] : [], bw = p.bones ? [p.bones.slice(i * 4, i * 4 + 4), p.weights.slice(i * 4, i * 4 + 4)] : null, key = [...q, ...cc.map((v) => v >> 1), ...nn.map((v) => v >> 3), more[0], more[1] >> 4, ...uv, ...(bw ? bw[0] : [])].join(); let at = seen.get(key); if (at === undefined) { at = order.length; seen.set(key, at); order.push([q, cc, nn, uv, bw, more]); } return at; });
       if (tri[0] !== tri[1] && tri[1] !== tri[2] && tri[0] !== tri[2]) idx.push(...tri);
     }
-    const n = order.length, P = new Int16Array(n * 4), C = new Uint8Array(n * 4), N = p.lit ? new Int8Array(n * 4) : null, U = p.uv ? new Uint16Array(n * 2) : null, B = p.bones ? new Uint8Array(n * 4) : null, G = p.bones ? new Uint8Array(n * 4) : null;
-    order.forEach(([q, c, nn, uv, bw], i) => { if (bw) { B.set(bw[0], i * 4); const w = bw[1].map((v) => round(v * 255)); w[0] += 255 - w[0] - w[1] - w[2] - w[3]; G.set(w, i * 4); } P.set(q, i * 4); C.set(c, i * 4); N?.set(nn, i * 4); U?.set(uv, i * 2); });
+    const n = order.length, P = new Int16Array(n * 4), C = new Uint8Array(n * 4), N = p.nor ? new Int8Array(n * 4) : null, U = p.uv ? new Uint16Array(n * 2) : null, B = p.bones ? new Uint8Array(n * 4) : null, G = p.bones ? new Uint8Array(n * 4) : null;
+    order.forEach(([q, c, nn, uv, bw, more], i) => { if (bw) { B.set(bw[0], i * 4); const w = bw[1].map((v) => round(v * 255)); w[0] += 255 - w[0] - w[1] - w[2] - w[3]; G.set(w, i * 4); } P.set(q, i * 4); C.set(c, i * 4); N?.set(nn, i * 4); if (p.kind) { C[i * 4 + 3] = more[0] & 255; P[i * 4 + 3] = more[0] >> 8; N[i * 4 + 3] = more[1]; } U?.set(uv, i * 2); });
     head.parts.push({ name: p.name, scale: big, corners: n, count: idx.length, wide: n > 65535, pos: put(P), col: put(C), ...(N && { nor: put(N) }), ...(U && { uv: put(U) }), ...(B && { bones: put(B), weights: put(G) }), idx: put(n > 65535 ? Uint32Array.from(idx) : Uint16Array.from(idx)) }); count += idx.length / 3;
   }
   if (keys) head.motion = { at: put(keys), count: keys.length };

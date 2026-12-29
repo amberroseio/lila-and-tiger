@@ -1,7 +1,8 @@
 import * as THREE from './vendor/three.module.min.js';
 import { loadModel, geometryOf, picture, thinOf } from './models.js';
 import { lightHere, litMaterial, shadowMaterial, shadeAt, SUN } from './light.js';
-import { floorAt } from './village.js?v=24';
+import { layShadow } from './shadows.js';
+import { floorAt } from './village.js?v=25';
 
 const { min, max, abs, hypot, exp, sin, cos, PI } = Math, smooth = THREE.MathUtils.smoothstep;
 /** Metres of ground that go by in one round of the feet, for a cat of size 1. The clips are made for exactly this. */
@@ -47,7 +48,7 @@ function nudge(bone, x, y, z) { bone.quaternion.premultiply(turned.setFromEuler(
 const wrap = a => Math.atan2(sin(a), cos(a));
 
 let roundShadow;
-function underneath() {
+export function underneath() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const ctx = canvas.getContext('2d'), dark = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
@@ -278,11 +279,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     if (cast) {
       cast.visible = outside && light.sun.value > .04;
       if (cast.visible) {
-        const u = cast.material.uniforms, x = actor.x - SUN.x * 1.6, z = actor.z - SUN.z * 1.6, drop = (floorAt(x, z) - ground) / 1.6 / hypot(SUN.x, SUN.z), n = hypot(SUN.x, SUN.z);
-        u.ground.value = ground;
-        u.center.value.set(actor.x, actor.z);
-        u.slope.value.set(-SUN.x / n * drop, -SUN.z / n * drop);
-        u.much.value = light.sun.value;
+        layShadow(cast.material, actor.x, actor.z, light.sun.value, ground);
       }
     }
     steps.fell.length = 0;

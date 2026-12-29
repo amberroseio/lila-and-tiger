@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
+import { matterBaked, matterFragment, matterUniforms, matterVertex } from './matter.js';
 import { clock, windShader, windUniforms } from './wind.js';
 export { clock };
 
@@ -38,11 +39,14 @@ Object.assign(THREE.ShaderChunk, {
 export const AIR = new THREE.Color().setRGB(.36, .38, .60, THREE.LinearSRGBColorSpace);
 
 const unpack = 'vec3 stored = color.rgb; vColor.rgb = stored * stored * 2.0;';
-/** For models that bring their light with them. `sway`: a tree whose top moves in the wind. */
-export function bakedMaterial({ fog = true, sway = false, air = 1 } = {}) {
+/**
+ * For models that bring their light with them. `sway`: a tree whose top moves in the wind. `room`: it stands indoors. `surface`: it shows
+ * what it is made of; without that its colours are all there is.
+ */
+export function bakedMaterial({ fog = true, sway = false, air = 1, room = false, surface = true } = {}) {
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, fog });
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, windUniforms);
+    Object.assign(shader.uniforms, windUniforms, surface && matterUniforms);
     // hills far away keep more of their own colour, else their trees seem to hang in the air
     if (air !== 1) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replace('= fogDensity *', `= ${air.toFixed(3)} * fogDensity *`));
     shader.vertexShader = shader.vertexShader
@@ -61,8 +65,32 @@ export function bakedMaterial({ fog = true, sway = false, air = 1 } = {}) {
           float gust = gustAt(rootAt.xz);
           transformed.xz += bend * (WINDWAY * (0.5 * sin(clock * 1.1 + rootAt.x * 0.3 + rootAt.z * 0.2) + 5.5 * gust) + vec2(0.35, -0.35) * (1.0 + 2.0 * gust) * sin(clock * 2.7 + rootAt.z)) * windForce;
           transformed.y += (0.014 + 0.035 * gust) * length(position.xz) * sin(clock * (2.1 + step(0.5, windForce) * 0.9) + position.x * 1.7 + position.z * 1.3 + rootAt.x) * windForce;` : ''}`);
+    if (!surface) return;
+    const passed = 'varying vec3 vAtO, vNormalO, vSunO, vLookO;\nvarying vec2 vTurn;\nvarying float vOpen;\n';
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nattribute float open;\n${passed}${matterVertex}`)
+      .replace('#include <fog_vertex>', `#include <fog_vertex>
+        readKind();
+        mat4 stands = modelMatrix;
+        vOpen = open;
+        #ifdef USE_INSTANCING
+          stands = modelMatrix * instanceMatrix;
+        #endif
+        #ifdef USE_INSTANCING_COLOR
+          vOpen *= smoothstep(0.44, 0.95, instanceColor.r);
+        #endif
+        mat3 turned = mat3(stands);
+        vAtO = position;
+        vNormalO = normal;
+        vSunO = normalize(${vec(SUN)} * turned);
+        vLookO = (cameraPosition - (stands * vec4(transformed, 1.0)).xyz) * turned / length(turned[0]);
+        vTurn = normalize(vec2(turned[0].x, -turned[0].z));`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${passed}varying float vKind, vPiece;\nvarying vec3 vWay;\n${matterFragment()}\n${matterBaked(room)}`)
+      .replace('#include <opaque_fragment>', `outgoingLight = matterLight(outgoingLight, vAtO, vNormalO, vWay, vKind, vPiece, vOpen, vSunO, vLookO, vTurn, length(vLookO));
+        #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => `baked${sway}${air}`;
+  material.customProgramCacheKey = () => `baked${sway}${air}${room}${surface}`;
   return material;
 }
 
@@ -89,10 +117,10 @@ export function litMaterial(light, { map = null, relief = null, fur = 0, tint = 
   return new THREE.ShaderMaterial({
     fog: true,
     vertexColors: !map,
-    defines: { ...(map && { COAT: 1 }), ...(relief && { RELIEF: 1 }) },
+    defines: map ? { COAT: 1, ...(relief && { RELIEF: 1 }) } : { MATTER: 1 },
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...light,
-      map: { value: map }, relief: { value: relief }, fur: { value: fur }, tint: { value: new THREE.Color(tint) }
+      ...matterUniforms, map: { value: map }, relief: { value: relief }, fur: { value: fur }, tint: { value: new THREE.Color(tint) }
     },
     vertexShader: `
       varying vec3 vN, vW, vTone;
@@ -100,7 +128,16 @@ export function litMaterial(light, { map = null, relief = null, fur = 0, tint = 
       #include <common>
       #include <skinning_pars_vertex>
       #include <fog_pars_vertex>
+      #ifdef MATTER
+        varying vec3 vAtO, vNormalO;
+        ${matterVertex}
+      #endif
       void main() {
+        #ifdef MATTER
+          readKind();
+          vAtO = position;
+          vNormalO = normal;
+        #endif
         vec3 objectNormal = normal;
         vec3 transformed = position;
         #include <skinbase_vertex>
@@ -126,8 +163,15 @@ export function litMaterial(light, { map = null, relief = null, fur = 0, tint = 
       uniform vec3 tint, above, below, lampWay;
       #include <common>
       #include <fog_pars_fragment>
+      ${matterFragment()}
+      #ifdef MATTER
+        uniform mat4 modelMatrix;
+        varying vec3 vAtO, vNormalO, vWay;
+        varying float vKind, vPiece;
+      #endif
       const vec3 SUNWAY = ${vec(SUN)};
       void main() {
+        float rough = 0.85, shine = 0.04, metal = 0.0;
         vec3 n = normalize(vN), look = normalize(cameraPosition - vW), base = vTone * tint;
         #ifdef COAT
           base *= texture2D(map, vAt).rgb;
@@ -139,8 +183,23 @@ export function litMaterial(light, { map = null, relief = null, fur = 0, tint = 
           vec3 a = cross(dy, n), b = cross(n, dx);
           vec3 t = a * sx.x + b * sy.x, u = a * sx.y + b * sy.y;
           float most = max(dot(t, t), dot(u, u));
-          vec3 r = texture2D(relief, vAt).xyz * 2.0 - 1.0;
+          vec3 seen = texture2D(relief, vAt).xyz, r = vec3(seen.xy * 2.0 - 1.004, 0.0);
+          r.z = sqrt(max(0.05, 1.0 - dot(r.xy, r.xy)));
+          rough = max(0.08, seen.z);
           if (most > 0.0) n = normalize((t * r.x - u * r.y) * inversesqrt(most) + n * r.z);
+        #endif
+        #ifdef MATTER
+          int k = int(vKind + 0.5);
+          if (k > 0) {
+            vec3 plain = normalize(vNormalO), bent = plain;
+            vec2 made = carve(k, vAtO, bent, vWay, vPiece, 1.0 - smoothstep(6.0, 14.0, length(cameraPosition - vW)));
+            mat3 stands = mat3(modelMatrix);
+            n = normalize(n + stands * (bent - plain) / length(stands[0]));
+            base *= 1.0 + (made.x - 0.5) * 2.0 * LOOK[k].z;
+            rough = roughOf(k, made.y);
+            shine = BODY[k].y;
+            metal = BODY[k].z;
+          }
         #endif
         float facing = dot(n, SUNWAY);
         vec3 light = mix(below, above, n.y * 0.5 + 0.5);
@@ -149,12 +208,20 @@ export function litMaterial(light, { map = null, relief = null, fur = 0, tint = 
         // hairs at the edge catch what comes from behind
         float edge = pow(1.0 - max(0.0, dot(wide, look)), 3.0) * fur;
         vec3 behind = above * 0.55 + vec3(2.3, 1.35, 0.75) * sun * (0.25 + 0.75 * max(0.0, dot(-look, SUNWAY))) + vec3(1.3, 0.7, 0.3) * lamp;
-        vec3 seen = base * light + (base * 0.6 + 0.060) * behind * edge;
+        vec3 lit = base * light + (base * 0.6 + 0.060) * behind * edge;
         // the ends of the hairs scatter a little of the sky, so that black fur keeps its shape in the shade
-        seen += light * fur * 0.030 * (0.25 + 0.75 * pow(1.0 - max(0.0, dot(n, look)), 1.5)) * (0.5 + 0.5 * n.y);
-        float shine = pow(max(0.0, dot(n, normalize(look + SUNWAY))), 22.0) * sun + pow(max(0.0, dot(n, normalize(look + lampWay))), 18.0) * lamp * 0.6;
-        seen += vec3(1.0, 0.72, 0.48) * shine * 0.10 * fur;
-        gl_FragColor = vec4(seen, 1.0);
+        lit += light * fur * 0.030 * (0.25 + 0.75 * pow(1.0 - max(0.0, dot(n, look)), 1.5)) * (0.5 + 0.5 * n.y);
+        float gloss = pow(max(0.0, dot(n, normalize(look + SUNWAY))), 22.0) * sun + pow(max(0.0, dot(n, normalize(look + lampWay))), 18.0) * lamp * 0.6;
+        lit += vec3(1.0, 0.72, 0.48) * gloss * 0.10 * fur;
+        // what the surface itself sends back; where the relief is finer than the picture it is duller, else it would flicker
+        vec3 nx = dFdx(n), ny = dFdy(n);
+        rough = sqrt(rough * rough + min(0.5, 0.7 * (dot(nx, nx) + dot(ny, ny))));
+        vec3 way = reflect(-look, n), hue = mix(vec3(1.0), base / max(0.02, max(base.r, max(base.g, base.b))), metal);
+        vec3 around = mix(below, above, smoothstep(-0.5, 0.7, way.y)) + vec3(1.9, 1.0, 0.42) * lamp * pow(max(0.0, dot(way, lampWay)), mix(24.0, 2.0, rough)) * (1.0 - 0.7 * rough);
+        lit *= 1.0 - 0.62 * metal;
+        lit += hue * (around * mirror(max(0.0, dot(n, look)), rough, shine) * (1.0 - 0.75 * fur * smoothstep(0.4, 0.7, rough))
+          + vec3(2.55, 1.52, 0.86) * sun * glint(n, look, SUNWAY, max(0.12, rough), shine) + vec3(1.9, 1.0, 0.42) * lamp * glint(n, look, lampWay, max(0.14, rough), shine));
+        gl_FragColor = vec4(lit, 1.0);
         #include <fog_fragment>
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -172,16 +239,27 @@ export function shadowMaterial() {
     vertexShader: `
       uniform float ground;
       uniform vec2 slope, center;
-      varying float vHigh;
+      varying float vHigh, vSunny;
+      #ifdef USE_INSTANCING
+        attribute float sunny;
+      #endif
       #include <common>
       #include <skinning_pars_vertex>
       void main() {
         vec3 transformed = position;
         #include <skinbase_vertex>
         #include <skinning_vertex>
-        vec4 p = modelMatrix * vec4(transformed, 1.0);
         vec3 way = ${vec(SUN)};
-        float here = ground + dot(slope, p.xz - center);
+        #ifdef USE_INSTANCING
+          vec4 p = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+          vec3 lie = normalize(instanceMatrix[2].xyz);
+          float here = instanceMatrix[3].y - 0.02 + dot(p.xz - instanceMatrix[3].xz, lie.xz) * lie.y / max(0.1, dot(lie.xz, lie.xz));
+          vSunny = sunny;
+        #else
+          vec4 p = modelMatrix * vec4(transformed, 1.0);
+          float here = ground + dot(slope, p.xz - center);
+          vSunny = 1.0;
+        #endif
         float far = max(0.0, p.y - here) / (way.y - dot(slope, way.xz));
         vHigh = far;
         p.xyz -= way * far;
@@ -190,8 +268,8 @@ export function shadowMaterial() {
       }`,
     fragmentShader: `
       uniform float much;
-      varying float vHigh;
-      void main() { gl_FragColor = vec4(0.045, 0.085, 0.24, much * 0.60 * (1.0 - smoothstep(1.2, 4.2, vHigh))); }`
+      varying float vHigh, vSunny;
+      void main() { gl_FragColor = vec4(0.045, 0.085, 0.24, much * vSunny * 0.60 * (1.0 - smoothstep(1.2, 4.2, vHigh))); }`
   });
 }
 

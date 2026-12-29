@@ -9,11 +9,13 @@ import { jpeg } from './vendor/jpeg.mjs';
 import { readModel } from '../model-file.js';
 import { SUN, SUN_COLOR, skyAt } from './light.mjs';
 import { cottages, cottageFloor, cottagePoint, floorAt, pathDistance, villageFirs, villageBeeches, hollies, lampPosts, snowbanks, isLakeIce, wallHeight } from '../village.js';
+import { stones, tableAt, yardThings } from '../yard.js';
 const { sin, cos, abs, min, max, sqrt, hypot, floor, round, PI } = Math;
 const SIZE = 1536, WIDE = 96.8, CELL = WIDE / SIZE, SOFT = 384, PROBE = 194;
 const place = (i, n) => (i + 0.5) / n * WIDE - WIDE / 2;
 
-function world() {
+/** `all`: with what stands about too. Whoever walks there takes no notice of that, and it must not shade itself. */
+function world(all_) {
   const all = [];
   const put = (name, x, y, z, turn = 0, size = 1) => { const b = fs.readFileSync(`assets/${name}.bin`), m = readModel(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), c = cos(turn), s = sin(turn); for (const p of m.parts) { const k = p.scale / 32767 * size, q = (i) => { const a = p.position[i * 4] * k, h = p.position[i * 4 + 1] * k, d = p.position[i * 4 + 2] * k; return [x + a * c + d * s, y + h, z - a * s + d * c]; }; for (const i of p.index) all.push(...q(i)); } };
   const shell = { north: 'west', east: 'mango' };
@@ -24,6 +26,10 @@ function world() {
   for (const [x, z] of lampPosts) put('lantern', x, floorAt(x, z), z);
   for (const b of snowbanks) put('bank', b.x, floorAt(b.x, b.z), b.z);
   put('rim', 0, 0, 0); put('sign', 1.8, floorAt(1.8, -14.8), -14.8);
+  if (all_) {
+    for (const { model, x, z, turn } of [...yardThings, tableAt]) put(model, x, floorAt(x, z), z, turn);
+    for (const { x, y, z, size, turn, kind } of stones) put(`rock_${kind + 1}`, x, y, z, turn, size);
+  }
   return new Tree(Float32Array.from(all));
 }
 const lamps = [];
@@ -46,12 +52,12 @@ function hash(x, y) { const s = sin(x * 127.1 + y * 311.7) * 43758.5453; return 
 const rays = Array.from({ length: 22 }, (_, i) => { const r = sqrt((i + 0.5) / 22), a = i * 2.39996; return [r * cos(a), sqrt(1 - r * r), r * sin(a)]; });
 
 if (!isMainThread) {
-  const { part, parts } = workerData, tree = world(), from = floor(part * SIZE / parts), to = floor((part + 1) * SIZE / parts), sun = new Float32Array((to - from) * SIZE);
+  const { part, parts } = workerData, tree = world(true), bare = world(false), from = floor(part * SIZE / parts), to = floor((part + 1) * SIZE / parts), sun = new Float32Array((to - from) * SIZE);
   for (let j = from; j < to; j++) for (let i = 0; i < SIZE; i++) { const x = place(i, SIZE), z = place(j, SIZE); let n = 0; for (let k = 0; k < 3; k++) { const d = unit([SUN[0] + (hash(i + k * 7, j) - 0.5) * 0.035, SUN[1] + (hash(i, j + k * 7) - 0.5) * 0.035, SUN[2] + (hash(i + 5 * k, j + 3) - 0.5) * 0.035]); if (!tree.hits([x, floorAt(x, z) + 0.06, z], d, 90)) n++; } sun[(j - from) * SIZE + i] = n / 3; }
   const a = floor(part * SOFT / parts), b = floor((part + 1) * SOFT / parts), sky = new Float32Array((b - a) * SOFT * 3);
   for (let j = a; j < b; j++) for (let i = 0; i < SOFT; i++) { const x = place(i, SOFT), z = place(j, SOFT), o = [x, floorAt(x, z) + 0.12, z], at = ((j - a) * SOFT + i) * 3; for (const d of rays) { const hit = tree.hits(o, d, 9), c = hit ? [0.10, 0.10, 0.17].map((v) => v * (0.6 + 0.6 * min(1, hit / 5))) : skyAt(d); for (let k = 0; k < 3; k++) sky[at + k] += c[k] / rays.length; } }
   const g = floor(part * PROBE / parts), e = floor((part + 1) * PROBE / parts), high = new Float32Array((e - g) * PROBE);
-  for (let j = g; j < e; j++) for (let i = 0; i < PROBE; i++) { const x = place(i, PROBE), z = place(j, PROBE); let n = 0; for (const y of [0.35, 0.75, 1.1]) if (!tree.hits([x, floorAt(x, z) + y, z], SUN, 90)) n++; high[(j - g) * PROBE + i] = n / 3; }
+  for (let j = g; j < e; j++) for (let i = 0; i < PROBE; i++) { const x = place(i, PROBE), z = place(j, PROBE); let n = 0; for (const y of [0.35, 0.75, 1.1]) if (!bare.hits([x, floorAt(x, z) + y, z], SUN, 90)) n++; high[(j - g) * PROBE + i] = n / 3; }
   parentPort.postMessage({ part, sun, sky, high });
 } else {
   const parts = 4, got = await Promise.all(Array.from({ length: parts }, (_, part) => new Promise((yes, no) => { const w = new Worker(new URL(import.meta.url), { workerData: { part, parts } }); w.on('message', yes); w.on('error', no); })));
