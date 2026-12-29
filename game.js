@@ -175,7 +175,8 @@ function progress(force = true) {
 }
 
 mapReady.then(() => {
-  if (!$('mini-button').hidden) progress();
+  // the picture is often there before the game starts, and the first map was drawn without it
+  progress();
   if (body.querySelector('.field-map')) populateMap();
 });
 
