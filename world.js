@@ -1010,7 +1010,17 @@ function makeDigSnow(scene, lowPower) {
   const geometry = new THREE.BufferGeometry();
   const position = new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('position', position);
-  const material = new THREE.PointsMaterial({ color: '#ffffff', size: .14, opacity: .91, transparent: true, depthWrite: false });
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  const edge = ctx.createRadialGradient(15, 15, 3, 16, 16, 15);
+  edge.addColorStop(0, '#ffffff');
+  edge.addColorStop(.57, '#ffffffd9');
+  edge.addColorStop(1, '#ffffff00');
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, 32, 32);
+  const map = new THREE.CanvasTexture(canvas);
+  const material = new THREE.PointsMaterial({ color: '#f6fcff', map, size: .18, opacity: .93, transparent: true, depthWrite: false });
   const cloud = new THREE.Points(geometry, material);
   cloud.frustumCulled = false;
   cloud.visible = false;
