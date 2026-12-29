@@ -1067,7 +1067,7 @@ function groomTiger() {
   const { player, kitten } = state;
   const heading = Math.atan2(player.x - kitten.x, player.z - kitten.z);
   const sin = Math.sin(heading), cos = Math.cos(heading);
-  const x = player.x - sin * 1.28, z = player.z - cos * 1.28;
+  const x = player.x - sin * 1.10, z = player.z - cos * 1.10;
   const y = landingHeightAt(x, z, player.y);
   const room = cottageAt(player.x, player.z);
   const approach = Math.abs(y - player.y) < .28 && cottageAt(x, z) === room &&
