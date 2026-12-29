@@ -16,6 +16,8 @@ Task progress saves to the browser. Use Controls to restart Christmas Eve.
 
 Run locally with `python3 -m http.server 8000 --bind 127.0.0.1` and open [localhost:8000](http://127.0.0.1:8000). The game requires WebGL 2. The Three.js engine is bundled under its MIT license in `vendor`.
 
+The game can go on the home screen of a phone or tablet (Add to Home Screen or Install in the browser menu) and then opens without the browser around it. `manifest.webmanifest` describes it; the icons in `icons/` are cut from `christmas.jpg`. It still needs a connection to load.
+
 ## The pictures
 
 There are no shadow maps and no lights to work out while you play. A set of Node scripts in `art/` models the cats, cottages, trees and snow, works out the evening sun, the lamps and the soft shade once, and writes the result to `assets/`. The game then only draws it, which is what keeps it smooth on a tablet without WebGPU. Every model has lighter copies, made as the game loads; `detail.js` picks one by its size on the screen.
