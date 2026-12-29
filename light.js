@@ -149,7 +149,9 @@ export function litMaterial(light, { map = null, relief = null, fur = 0, tint = 
         // hairs at the edge catch what comes from behind
         float edge = pow(1.0 - max(0.0, dot(wide, look)), 3.0) * fur;
         vec3 behind = above * 0.55 + vec3(2.3, 1.35, 0.75) * sun * (0.25 + 0.75 * max(0.0, dot(-look, SUNWAY))) + vec3(1.3, 0.7, 0.3) * lamp;
-        vec3 seen = base * light + (base * 0.6 + 0.035) * behind * edge;
+        vec3 seen = base * light + (base * 0.6 + 0.060) * behind * edge;
+        // the ends of the hairs scatter a little of the sky, so that black fur keeps its shape in the shade
+        seen += light * fur * 0.030 * (0.25 + 0.75 * pow(1.0 - max(0.0, dot(n, look)), 1.5)) * (0.5 + 0.5 * n.y);
         float shine = pow(max(0.0, dot(n, normalize(look + SUNWAY))), 22.0) * sun + pow(max(0.0, dot(n, normalize(look + lampWay))), 18.0) * lamp * 0.6;
         seen += vec3(1.0, 0.72, 0.48) * shine * 0.10 * fur;
         gl_FragColor = vec4(seen, 1.0);

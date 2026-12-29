@@ -17,26 +17,30 @@ const legsOf = (high) => [[-1, 0], [1, 0], [-1, 1], [1, 1]].map(([s, hind], i) =
 });
 function rigOf(k) {
   const tail = k.mouse ? TAIL.map((_, i) => [0, .37 - i * .045, .50 + i * .15]) : TAIL, y = (v) => (k.mouse ? v * .74 : v), legs = legsOf(k.mouse ? .72 : 1);
-  const bones = [['body', -1, [0, y(.56), .32]], ['chest', 10, [0, y(.59), -.12]], ['neck', 1, [0, y(.68), -.34]], ['head', 2, k.mouse ? [0, .60, -.42] : [0, .84, -.45]], ...tail.slice(0, 6).map((p, i) => [`tail${i + 1}`, i ? 3 + i : 0, p]),
+  const bones = [['body', -1, [0, y(.56), .32]], ['chest', 10, [0, y(.59), -.12]], ['neck', 1, k.mouse ? [0, y(.68), -.34] : [0, .665, -.275]], ['head', 2, k.mouse ? [0, .60, -.42] : [0, .84, -.45]], ...tail.slice(0, 6).map((p, i) => [`tail${i + 1}`, i ? 3 + i : 0, p]),
     ['loin', 0, [0, y(.58), .10]], ['earL', 3, [-k.ear.at[0], k.ear.at[1] - .03, k.ear.at[2]]], ['earR', 3, [k.ear.at[0], k.ear.at[1] - .03, k.ear.at[2]]], ['lids', 3, [0, y(.89), -.50]]];
   for (const l of legs) { const n = `${l.hind ? 'hind' : 'front'}${l.s < 0 ? 'L' : 'R'}`; for (let j = 0; j < (l.hind ? 4 : 3); j++) bones.push([`${n}${j + 1}`, j ? l.bone + j - 1 : l.hind ? 0 : 1, l.at[j]]); }
-  return { bones, legs, tail };
+  return { bones, legs, tail, mouse: k.mouse };
 }
 
 const CAT = {
-  body: [[0, .575, -.13, .175, .180, .30, -.05, 1], [0, .580, .14, .160, .165, .33, .02, 0], [0, .565, .36, .175, .185, .22, .02, 0], [0, .60, -.30, .150, .185, .19, -.25, 1], [0, .50, -.34, .115, .13, .13, 0, 1],
-    [0, .72, -.40, .128, .17, .14, -.3, 2], [0, .875, -.49, .196, .172, .180, 0, 3], [0, .815, -.58, .150, .095, .115, 0, 3], [0, .805, -.655, .088, .058, .068, 0, 3], [0, .762, -.61, .080, .042, .080, 0, 3], [-.040, .795, -.685, .050, .040, .040, 0, 3], [.040, .795, -.685, .050, .040, .040, 0, 3], [0, .848, -.665, .040, .040, .055, .35, 3], [-.10, .82, -.56, .10, .085, .10, 0, 3], [.10, .82, -.56, .10, .085, .10, 0, 3]],
-  leg: [.066, .105, .045, .050, .036], tail: [.050, .046, .044, .030], ear: { at: [.118, .995, -.475], high: .185, wide: .098, lean: .34, back: .10, cup: .5 },
+  // a deep narrow chest, a belly that is drawn up behind it, a rounded croup; the withers stand up between the blades
+  body: [[0, .562, -.13, .142, .178, .27, -.04, 1], [0, .600, .13, .130, .138, .31, .03, 0], [0, .588, .35, .146, .158, .20, -.10, 0], [0, .585, -.27, .132, .180, .17, -.22, 1], [0, .50, -.32, .100, .125, .12, 0, 1], [0, .690, -.20, .062, .062, .16, .06, 1], [0, .665, .30, .080, .080, .17, -.12, 0],
+    [0, .690, -.335, .108, .135, .130, -.55, 2], [0, .765, -.415, .112, .125, .110, -.3, 2],
+    // skull, cheeks, bridge of the nose, brows, muzzle, chin, the two pads that carry the whiskers, eyeballs
+    [0, .882, -.485, .186, .160, .172, 0, 3], [-.098, .830, -.535, .098, .086, .100, 0, 3], [.098, .830, -.535, .098, .086, .100, 0, 3], [0, .815, -.580, .130, .085, .108, 0, 3], [0, .858, -.640, .034, .046, .062, .42, 3], [-.070, .938, -.585, .052, .026, .055, .15, 3], [.070, .938, -.585, .052, .026, .055, .15, 3],
+    [0, .806, -.655, .074, .046, .064, 0, 3], [0, .764, -.640, .046, .028, .056, 0, 3], [-.036, .798, -.692, .043, .035, .036, 0, 3], [.036, .798, -.692, .043, .035, .036, 0, 3], [0, .826, -.712, .021, .014, .020, .2, 3], [-.092, .893, -.597, .043, .041, .043, 0, 3], [.092, .893, -.597, .043, .041, .043, 0, 3]],
+  leg: [.056, .100, .038, .043, .034], tail: [.043, .040, .038, .026], toes: 4, crisp: true, ear: { at: [.118, .995, -.475], high: .185, wide: .098, lean: .34, back: .10, cup: .5 },
 };
 const KITTEN = { ...CAT, grow: 1.16 };
-const DOG = { ...CAT, grow: 1.02, body: [...CAT.body.slice(0, 7), [0, .82, -.62, .105, .085, .13, .1, 3], [0, .81, -.74, .078, .062, .12, .1, 3], [0, .775, -.70, .066, .040, .13, .1, 3], [0, .835, -.86, .040, .032, .034, 0, 3]], leg: [.070, .11, .050, .054, .042], tail: [.046, .042, .036, .026], ear: { at: [.150, .985, -.47], high: -.21, wide: .085, lean: -.10, back: .02, cup: .25 } };
-const MOUSE = { ...CAT, grow: 1.0, body: [[0, .42, -.16, .20, .20, .28, -.05, 1], [0, .42, .14, .25, .25, .34, .02, 0], [0, .43, .34, .24, .23, .24, .02, 0], [0, .52, -.32, .17, .19, .19, -.1, 2], [0, .66, -.48, .17, .155, .20, -.1, 3], [0, .62, -.64, .10, .085, .15, -.05, 3], [0, .61, -.76, .052, .045, .07, 0, 3]], leg: [.075, .10, .044, .044, .034], tail: [.028, .022, .017, .011], ear: { at: [.135, .80, -.42], high: .22, wide: .145, lean: .40, back: .06, cup: .4 } };
+const DOG = { ...CAT, toes: 3, crisp: false, grow: 1.02, body: [[0, .575, -.13, .175, .180, .30, -.05, 1], [0, .580, .14, .160, .165, .33, .02, 0], [0, .565, .36, .175, .185, .22, .02, 0], [0, .60, -.30, .150, .185, .19, -.25, 1], [0, .50, -.34, .115, .13, .13, 0, 1], [0, .72, -.38, .128, .17, .14, -.3, 2], [0, .875, -.49, .196, .172, .180, 0, 3], [0, .82, -.62, .105, .085, .13, .1, 3], [0, .81, -.74, .078, .062, .12, .1, 3], [0, .775, -.70, .066, .040, .13, .1, 3], [0, .835, -.86, .040, .032, .034, 0, 3]], leg: [.070, .11, .050, .054, .042], tail: [.046, .042, .036, .026], ear: { at: [.150, .985, -.47], high: -.21, wide: .085, lean: -.10, back: .02, cup: .25 } };
+const MOUSE = { ...CAT, toes: 3, crisp: false, grow: 1.0, body: [[0, .42, -.16, .20, .20, .28, -.05, 1], [0, .42, .14, .25, .25, .34, .02, 0], [0, .43, .34, .24, .23, .24, .02, 0], [0, .52, -.32, .17, .19, .19, -.1, 2], [0, .66, -.48, .17, .155, .20, -.1, 3], [0, .62, -.64, .10, .085, .15, -.05, 3], [0, .61, -.76, .052, .045, .07, 0, 3]], leg: [.075, .10, .044, .044, .034], tail: [.028, .022, .017, .011], ear: { at: [.135, .80, -.42], high: .22, wide: .145, lean: .40, back: .06, cup: .4 } };
 
 const FACES = png(path.join(import.meta.dirname, 'faces.png'));
 const EYES = { lila: [269, 291, 85, 390], tiger: [777, 301, 77, 396], mango: [1280, 297, 78, 386], lilly: [265, 803, 76, 899], snowdrop: [770, 792, 87, 889], scrappy: [1281, 808, 76, 898] };
 const ALL = {
-  lila: { ...CAT, ear: { ...CAT.ear, at: [.130, .985, -.470], high: .180 }, fine: 0.0225, blades: 3900, small: 1, coat: 0x15151b, under: 0xf4efe8, tuxedo: true, hat: true, ears: [0x1c1a20, 0x9a6f72] },
-  tiger: { ...KITTEN, fine: 0.026, blades: 2200, small: 1, coat: 0x7d654d, dark: 0x2a201a, under: 0xd9c5a6, ears: [0x5d4733, 0xb98d7c] },
+  lila: { ...CAT, ear: { ...CAT.ear, at: [.130, .985, -.470], high: .180 }, fine: 0.0180, blades: 5200, small: 1, coat: 0x15151b, under: 0xf4efe8, tuxedo: true, hat: true, ears: [0x1c1a20, 0x9a6f72] },
+  tiger: { ...KITTEN, fine: 0.0190, blades: 3400, small: 1, coat: 0x7d654d, dark: 0x2a201a, under: 0xd9c5a6, ears: [0x5d4733, 0xb98d7c] },
   mango: { ...KITTEN, coat: 0xd08442, dark: 0x9c4b1d, under: 0xf3d9b4, ears: [0xc27a3c, 0xdda592] },
   lilly: { ...KITTEN, coat: 0x8b8580, dark: 0x3e3b3b, under: 0xd8cfc4, ears: [0x67605b, 0xb7948a] },
   snowdrop: { ...CAT, coat: 0xefebe4, under: 0xfffaf2, ears: [0xeae4dc, 0xe7b3a4] },
@@ -48,7 +52,7 @@ const ALL = {
 /** The way fur lies: from the nose back, down the legs, along the tail. */
 function flow(p, bone) {
   if (bone === 3) return unit([p[0] * 1.6, (p[1] - 0.80) * 1.4, p[2] + 0.78]);
-  if (isTail(bone)) return unit([0, 0.75, 0.6]);
+  if (isTail(bone)) return unit(sub(TAIL[bone - 3], TAIL[bone - 4]));
   if (isLeg(bone)) return unit([p[0] * 0.2, -1, 0.18]);
   return unit([p[0] * 0.3, bone === 2 || bone === 1 ? -0.75 : -0.30, 1]);
 }
@@ -68,23 +72,31 @@ function sculpt(k) {
     }
     const last = b + (l.hind ? 3 : 2);
     parts.push({ x: paw[0], y: .037, z: paw[2] - .008, a: foot * 1.02, b: .038, c: foot * 1.35, slope: 0, bone: last });
-    for (const t of [-1, 0, 1]) parts.push({ x: paw[0] + t * toe * .74, y: .029, z: paw[2] - .055 + abs(t) * .014, a: toe * .56, b: .028, c: toe * .85, slope: 0, bone: last });
+    if (k.toes === 4) for (const t of [-1.5, -.5, .5, 1.5]) parts.push({ x: paw[0] + t * toe * .60, y: .027, z: paw[2] - .058 + (abs(t) - .5) * .020, a: toe * .37, b: .026, c: toe * .80, slope: 0, bone: last, toe: true });
+    else for (const t of [-1, 0, 1]) parts.push({ x: paw[0] + t * toe * .74, y: .029, z: paw[2] - .055 + abs(t) * .014, a: toe * .56, b: .028, c: toe * .85, slope: 0, bone: last });
+    if (k.toes === 4) {
+      // the heel bone behind the hock with its sinew, the forearm's muscle in front
+      if (l.hind) { pill([hock[0], hock[1] + .012, hock[2] + .012], [knee[0] * .96, knee[1] - .02, knee[2] + .085], shin * .50, shin * .62, b + 1); parts.push({ x: hip[0] * .92, y: hip[1] - .10, z: hip[2] - .075, a: .066, b: .125, c: .080, slope: .5, bone: b }); }
+      else parts.push({ x: knee[0], y: knee[1] - .045, z: knee[2] + .004, a: shin * 1.22, b: .085, c: shin * 1.45, slope: 0, bone: b + 1 });
+    }
   }
   for (let i = 0; i < 6; i++) { const thick = (q) => { const f = q / 6 * 3; return mix(k.tail[floor(min(f, 2.99))], k.tail[floor(min(f, 2.99)) + 1], f - floor(min(f, 2.99))); }; pill(tail[i], tail[i + 1], thick(i), thick(i + 1), 4 + i); }
   const away = (s, x, y, z) => {
     if (s.p) { const d = sub(s.q, s.p), t = clamp(((x - s.p[0]) * d[0] + (y - s.p[1]) * d[1] + (z - s.p[2]) * d[2]) / dot(d, d)); return hypot(x - s.p[0] - d[0] * t, y - s.p[1] - d[1] * t, z - s.p[2] - d[2] * t) - mix(s.r, s.s, t); }
     const c = z - s.z; return (hypot((x - s.x) / s.a, (y - s.y - c * s.slope) / s.b, c / s.c) - 1) * min(s.a, s.b, s.c);
   };
-  const field = (x, y, z) => { let f = 1; for (const s of parts) { const d = away(s, x, y, z), w = isLeg(s.bone) && s.y < 0.05 ? 0.018 : s.bone === 3 ? 0.045 : isTail(s.bone) ? 0.012 : 0.075, b = max(w - abs(d - f), 0) / w; f = min(f, d) - b * b * w * 0.25; } return f; };
+  const field = (x, y, z) => { let f = 1; for (const s of parts) { const d = away(s, x, y, z), w = s.toe ? 0.007 : isLeg(s.bone) && s.y < 0.05 ? 0.018 : s.bone === 3 ? (k.crisp ? 0.030 : 0.045) : isTail(s.bone) ? 0.012 : 0.075, b = max(w - abs(d - f), 0) / w; f = min(f, d) - b * b * w * 0.25; } return f; };
   // surface nets, as the classic game had them, on a finer grid
-  const H = k.fine ?? 0.030, O = [-0.36, -0.03, -0.98], N = [0.73, 1.42, 2.15].map((v) => Math.ceil(v / H)), [nx, ny, nz] = N, at = (x, y, z) => (z * ny + y) * nx + x;
+  const H = k.fine ?? 0.030, O = [-0.36, -0.03, -0.98], grid = (from, to, tight) => { const a = [from]; while (a.at(-1) < to) a.push(a.at(-1) + H * (k.crisp && k.fine && tight(a.at(-1)) ? 0.70 : 1)); return a; },
+    // the head and the paws get closer lines than the body
+    X = grid(O[0], .37, (v) => abs(v) < .17), Y = grid(O[1], 1.39, (v) => v < .07 || v > .74 && v < .97), Z = grid(O[2], 1.17, (v) => v > -.76 && v < -.52), nx = X.length, ny = Y.length, nz = Z.length, at = (x, y, z) => (z * ny + y) * nx + x;
   const f = new Float32Array(nx * ny * nz), cell = new Int32Array(nx * ny * nz).fill(-1), pos = [], quads = [];
-  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) f[at(x, y, z)] = field(O[0] + x * H, O[1] + y * H, O[2] + z * H);
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) f[at(x, y, z)] = field(X[x], Y[y], Z[z]);
   const C = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], E = [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]];
   for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
     const v = C.map((c) => f[at(x + c[0], y + c[1], z + c[2])]); if (v.every((d) => d >= 0) || v.every((d) => d < 0)) continue;
     let n = 0, s = [0, 0, 0]; for (const [a, b] of E) if ((v[a] < 0) !== (v[b] < 0)) { const t = v[a] / (v[a] - v[b]); s = add(s, [0, 1, 2].map((q) => mix(C[a][q], C[b][q], t))); n++; }
-    cell[at(x, y, z)] = pos.length; pos.push([O[0] + (x + s[0] / n) * H, O[1] + (y + s[1] / n) * H, O[2] + (z + s[2] / n) * H]);
+    cell[at(x, y, z)] = pos.length; pos.push([[X, x], [Y, y], [Z, z]].map(([A, i], q) => mix(A[i], A[i + 1], s[q] / n)));
   }
   const q = (a, b, c, d, turn) => { if (min(a, b, c, d) >= 0) quads.push(turn ? [a, d, c, b] : [a, b, c, d]); };
   for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
@@ -280,7 +292,7 @@ function make(name) {
     const r = chance() * sums.at(-1); let lo = 0, hi = sums.length - 1; while (lo < hi) { const q = lo + hi >> 1; if (sums[q] < r) lo = q + 1; else hi = q; }
     const t = m.tris[lo], u = sqrt(chance()), v = chance(), W = [1 - u, u * (1 - v), u * v], p = [0, 1, 2].map((q) => t.reduce((s, x, j) => s + m.pos[x][q] * W[j], 0)), n = unit([0, 1, 2].map((q) => t.reduce((s, x, j) => s + m.nor[x][q] * W[j], 0))), b = binds[t[0]], bone = strong(b);
     if (k.mouse && ((isTail(bone)) || (isLeg(bone) && p[1] < 0.12))) continue;
-    let long = bone === 3 ? 0.022 : isLeg(bone) ? 0.024 : isTail(bone) ? 0.050 : 0.036;
+    let long = bone === 3 ? 0.022 : isLeg(bone) ? 0.024 : isTail(bone) ? (k.crisp ? 0.040 : 0.050) : 0.036;
     if ((bone === 1 || bone === 2) && p[2] < -0.36 && p[1] < 0.80) long = 0.062;
     if (bone === 3) { const face = ease(-0.54, -0.62, p[2]); if (face > 0.4) continue; if (p[1] < 0.88 && abs(p[0]) > 0.12) long = 0.040; }
     if (p[1] < 0.05 || k.hat && bone === 3 && p[1] > 0.95) continue;

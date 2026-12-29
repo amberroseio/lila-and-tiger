@@ -283,9 +283,11 @@ export async function createWorld(host, season = christmas) {
       inLight.lamp.value = .62 * (1 + flicker * 2);
       const groomAge = state.groom?.age ?? null;
       for (const [cat, actor] of [[lila, player], [tiger, kitten]]) cat.setLight(cottageAt(actor.x, actor.z) ? inLight : cat.light);
+      const seenMice = [...mouseModels.map((m, n) => m.root.visible && state.mouseActors[n]), runnerModel.root.visible && state.gardenMouseActor].filter(Boolean);
+      const preyOf = cat => state.run ? null : seenMice.reduce((best, m) => (!best || Math.hypot(m.x - cat.x, m.z - cat.z) < Math.hypot(best.x - cat.x, best.z - cat.z) ? m : best), null);
       const strides = [
-        [lila, player, lila.pose(player, time, { reduced, groomAge, digAge: state.digSnow ? time - state.digSnow.start : null, indoors: Boolean(inside), watch: state.run ? null : { x: kitten.x, y: kitten.y, z: kitten.z, tall: .55 }, gaze: state.lookedAt > time - 2.5 && !state.run ? yaw : null }), .13],
-        [tiger, kitten, tiger.pose(kitten, time + .6, { reduced, groomAge, indoors: Boolean(cottageAt(kitten.x, kitten.z)), watch: { x: player.x, y: player.y, z: player.z, tall: .95 } }), .085]
+        [lila, player, lila.pose(player, time, { reduced, prey: preyOf(player), groomAge, digAge: state.digSnow ? time - state.digSnow.start : null, indoors: Boolean(inside), watch: state.run ? null : { x: kitten.x, y: kitten.y, z: kitten.z, tall: .55 }, gaze: state.lookedAt > time - 2.5 && !state.run ? yaw : null }), .13],
+        [tiger, kitten, tiger.pose(kitten, time + .6, { reduced, prey: preyOf(kitten), groomAge, indoors: Boolean(cottageAt(kitten.x, kitten.z)), watch: { x: player.x, y: player.y, z: player.z, tall: .95 } }), .085]
       ];
       girl.root.visible = visibleRooms.has(marleyHouse);
       girl.wave.rotation.z = state.called && !finished && !reduced ? 2.35 + sin(time * 7) * .30 : .10;
@@ -437,6 +439,7 @@ export async function createWorld(host, season = christmas) {
       if (!portraitScene) portraitScene = portraitRoom();
       if (!showingPortrait) {
         portraitScene.add(lila.root, tiger.root);
+        for (const cat of [lila, tiger]) detail.finest(cat.mesh);
         showingPortrait = true;
         applyResolution(true);
       }

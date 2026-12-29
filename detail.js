@@ -124,7 +124,7 @@ export function makeDetail(lowPower) {
         if (g && g.index && g.attributes.color && g.index.count > 180) found.push(mesh);
       });
       // no room is so long that one could tell more than two lighter copies apart
-      for (const mesh of found) watch(mesh, { cells: mesh.isSkinnedMesh ? [.04, .07] : isInside(mesh.material) ? [.03, .06] : CELLS });
+      for (const mesh of found) watch(mesh, { cells: mesh.isSkinnedMesh ? [.026, .042, .07] : isInside(mesh.material) ? [.03, .06] : CELLS });
     },
     update(camera, tall) {
       camera.getWorldPosition(eye);
@@ -136,6 +136,10 @@ export function makeDetail(lowPower) {
       for (let i = turn; i < things.length; i += 3) look(things[i]);
       for (const c of crowds) gather(c, camera);
     },
-    get things() { return things; }
+    /** The finest level, for a close look at an animal. */
+    finest(mesh) {
+      const thing = things.find(t => t.mesh === mesh);
+      if (thing) Object.assign(mesh, { geometry: thing.levels[0].geometry }).userData.level = 0;
+    }
   };
 }

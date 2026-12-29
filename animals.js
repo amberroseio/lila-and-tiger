@@ -5,9 +5,10 @@ import { floorAt } from './village.js?v=23';
 
 const { min, max, abs, hypot, exp, sin, cos, PI } = Math, smooth = THREE.MathUtils.smoothstep;
 /** Metres of ground that go by in one round of the feet, for a cat of size 1. The clips are made for exactly this. */
-const STRIDE = { Walk: .5625, Trot: 1.4737, Run: 2.7273 };
+const STRIDE = { Walk: .78125, Trot: 1.4737, Run: 2.7273 };
 /** When each paw comes down in a round: front left, front right, hind left, hind right. As in art/gaits.mjs. */
 const FALLS = { Walk: [.25, .75, 0, .5], Trot: [.5, 0, .02, .52], Run: [.60, .49, .06, 0] };
+const DAY = 56;
 const NECK = 2, HEAD = 3, CHEST = 1, TAIL = 4;
 
 /** Turns and places of all bones at a moment of a clip, added with a weight. */
@@ -112,13 +113,13 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
   }
 
   const mover = new Mover(motion, bones), weights = { Stand: 1 }, here = { sun: 1, lamp: 0 }, was = { x: 0, y: 0, z: 0 };
-  let last = null, speed = 0, rise = 0, phase = seed * .37, idle = seed * 3, landed = 9, wasDown = true, spin = 0, look = 0, nod = 0, lean = 0, restless = 0, heading = null, swing = 0, gait = 'Walk', quicken = 0, wasSpeed = 0, rock = 0, rocking = 0, tilt = 0;
+  let last = null, speed = 0, rise = 0, phase = seed * .37, idle = seed * 3, landed = 9, wasDown = true, spin = 0, look = 0, nod = 0, lean = 0, restless = 0, heading = null, swing = 0, gait = 'Walk', quicken = 0, wasSpeed = 0, rock = 0, rocking = 0, tilt = 0, glance = 0;
   // the tail follows as a rope does: each piece turns after the one before it
   const rope = [0, 0, 0, 0, 0, 0], drop = [0, 0, 0, 0, 0, 0];
   const steps = { phase: 0, speed: 0, down: true, landed: false, running: false, fell: [] };
   const paws = ['frontL3', 'frontR3', 'hindL4', 'hindR4'].map(n => bones.find(b => b.name === n)), paw = new THREE.Vector3();
 
-  function pose(actor, time, { reduced = false, groomAge = null, digAge = null, watch = null, gaze = null, indoors = false, washed = false } = {}) {
+  function pose(actor, time, { reduced = false, groomAge = null, digAge = null, watch = null, gaze = null, prey = null, indoors = false, washed = false } = {}) {
     const dt = last === null ? 0 : max(0, min(.1, time - last)), moved = last === null ? 0 : hypot(actor.x - was.x, actor.z - was.z);
     const still = reduced && !actor.moving;
     last = time;
@@ -145,7 +146,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     // which way of going: a slow walk, a trot, or a gallop as soon as a trot would need its feet too fast
     const perTrot = speed / (STRIDE.Trot * scale), perWalk = speed / (STRIDE.Walk * scale);
     // (it keeps to its gait a little beyond the border, so that it doesn't change feet all the time)
-    if (perWalk < (gait === 'Walk' ? 2.6 : 2.1)) gait = 'Walk';
+    if (perWalk < (gait === 'Walk' ? 2.3 : 1.8)) gait = 'Walk';
     else gait = perTrot < (gait === 'Run' ? 2.9 : 3.4) && !(actor.running && perTrot > 1.8) ? 'Trot' : 'Run';
     const moving = going, pivot = !moving && down && !still && !actor.skidding && !actor.portrait && groomAge === null ? smooth(abs(swing), .25, 1.4) : 0;
     const before = phase;
@@ -153,7 +154,9 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     // small steps to turn round on the spot; and the last step before a stop is finished, not dropped
     else if (down) phase += dt * max(abs(swing) * .55, 1.3 * ((weights.Walk ?? 0) + (weights.Trot ?? 0) + (weights.Run ?? 0)));
     idle = moving || pivot > .5 || !down || digAge !== null && digAge < 1 || groomAge !== null || actor.sniff ? 0 : idle + dt;
-    let want = 'Stand';
+    // it has seen a mouse and nobody hurries it: down, and wait
+    const hunting = prey && idle > .5 && !indoors && hypot(prey.x - actor.x, prey.z - actor.z) < 6.5;
+    let want = 'Stand', stretch = 0;
     const digs = digAge !== null && digAge >= 0 && digAge < .42 && down;
     if (!down) want = 'Jump';
     else if (digs && !still) want = 'Dig';
@@ -165,21 +168,23 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     else if (actor.portrait) want = 'Stand';
     else if (groomAge !== null) want = name === 'lila' ? 'Stand' : 'Sit';
     else if (washed) want = 'Sit';
-    else if (seat) want = seat === 'Sit' && (idle + seed * 5) % 34 > 27 ? 'Groom' : seat;
-    else if (idle > 5) {
-      // stretch once, sit down, now and then wash a paw
-      const t = idle - 5;
-      want = t < 3 ? 'Stretch' : (t - 3) % 30 > 22 && (t - 3) % 30 < 30 ? 'Groom' : 'Sit';
-    }
+    else if (hunting) want = 'Crouch';
+    else if (mouse && seat) want = seat === 'Sit' && (idle + seed * 5) % 34 > 27 ? 'Groom' : seat;
+    else if (seat === 'Sit' || !seat && name !== 'dog' && idle > 3) {
+      // a cat's day: sit, wash, sit, lie down with its paws under it, get up and stretch, and begin again
+      const at = (seat ? idle + seed * 13 : idle - 3) % DAY;
+      want = at < 9 ? 'Sit' : at < 17 ? 'Groom' : at < 24 ? 'Sit' : at < 50 ? 'Loaf' : at < 53 ? 'Stretch' : 'Stand';
+      stretch = (at - 50) / 3;
+    } else if (seat) want = seat;
     if (still && want !== 'Jump') want = seat ?? 'Stand';
-    const quick = want === 'Jump' || want === 'Dig' ? 26 : want === 'Land' || landed < .4 ? 20 : moving ? 12 : want === 'Sit' || weights.Sit > .05 ? 3.4 : 7;
+    const quick = want === 'Jump' || want === 'Dig' ? 26 : want === 'Land' || landed < .4 ? 20 : moving ? 12 : want === 'Loaf' || weights.Loaf > .05 ? 2.4 : want === 'Sit' || weights.Sit > .05 ? 3.4 : 7;
     const share = last === null || dt === 0 ? (dt === 0 && restless === 0 ? 1 : 0) : 1 - exp(-dt * quick);
     restless = 1;
     weights[want] ??= 0;
     let sum = 0;
     for (const k in weights) { weights[k] += ((k === want ? 1 : 0) - weights[k]) * share; if (weights[k] < .002 && k !== want) weights[k] = 0; sum += weights[k]; }
 
-    const slow = still ? 0 : time + seed * 2.3, t = max(0, idle - 5);
+    const slow = still ? 0 : time + seed * 2.3;
     mover.clear();
     for (const k in weights) {
       const w = weights[k] / sum;
@@ -188,7 +193,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
       else if (k === 'Jump') mover.add(k, max(.06, min(.94, .5 - rise / 11)), w, true);
       else if (k === 'Land') mover.add(k, landed / .42, w, true);
       else if (k === 'Dig') mover.add(k, (digAge ?? 0) / .42, w, true);
-      else if (k === 'Stretch') mover.add(k, t / 3, w, true);
+      else if (k === 'Stretch') mover.add(k, stretch, w, true);
       else mover.add(k, slow / mover.clips[k].seconds, w);
     }
     mover.apply();
@@ -200,20 +205,22 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     const ahead = wrap(actor.facing - heading);
     let aim = moving || pivot > .1 ? max(-.75, min(.75, spin * .09 + ahead * .7)) : 0, dip = 0;
     if (gaze !== null && !moving && groomAge === null) aim = max(-1.1, min(1.1, wrap(gaze - heading)));
-    else if (watch && !moving && pivot < .1 && groomAge === null && !actor.portrait) {
+    else if ((hunting ? watch = prey : watch) && !moving && pivot < .1 && groomAge === null && !actor.portrait) {
       const dx = watch.x - actor.x, dz = watch.z - actor.z, far = hypot(dx, dz), off = wrap(Math.atan2(-dx, -dz) - heading);
       if (far < 7 && far > .3 && abs(off) < 1.9) {
         aim = max(-1.05, min(1.05, off));
         dip = max(-.3, min(.35, ((watch.y ?? actor.y) + (watch.tall ?? .9) - actor.y - .85 * scale) / far));
       }
     }
-    look += (aim - look) * (1 - exp(-dt * 4.5));
+    // a cat doesn't pan: its eyes and head go there at once and then hold still
+    if (moving || gaze !== null || abs(aim - glance) > .16 || aim === 0) glance = aim;
+    look += (glance - look) * (1 - exp(-dt * (moving ? 7 : 11)));
     nod += (dip - nod) * (1 - exp(-dt * 4.5));
     if (groomAge !== null && groomAge > .2) {
       const nuzzle = smooth(groomAge, 1.52, 1.90) * (1 - smooth(groomAge, 2.35, 2.65)), close = smooth(groomAge, .22, .55) * (1 - smooth(groomAge, 2.4, 2.66));
       if (name === 'lila') {
         const age = groomAge - .43, lick = age > 0 && age < 1.05 ? max(0, sin(age * PI * 5.7)) : 0;
-        nudge(bones[NECK], -close * .52, 0, 0);
+        nudge(bones[NECK], -close * .30, 0, 0);
         nudge(bones[HEAD], -close * .10 + lick * .24, nuzzle * .30, -.30 * nuzzle);
         tongue.visible = lick > .2;
         tongue.position.set(0, -.086, -.262 - lick * .045);
