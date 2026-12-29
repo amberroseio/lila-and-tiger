@@ -1,12 +1,15 @@
-import { activeFork, makeTrackStamp } from './footprints.js?v=22';
+import { activeFork } from './footprints.js?v=23';
 import * as THREE from './vendor/three.module.min.js';
-import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=22';
+import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=23';
 import { courses, sampleSegment } from './runner-course.js?v=13';
-import { AIR, SUN, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
+import { AIR, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
 import { noise } from './noise.js';
 import { compose, geometryOf, loadModel, put, standing, thinOf } from './models.js';
+import { makeDetail } from './detail.js';
+import { makeImprints } from './imprints.js';
+import { force, gustAt } from './wind.js';
 import { makeAnimal } from './animals.js';
-import { addHalos, makeLandscape, makePrints, makePuffs, makeSnowfall, softDot } from './landscape.js';
+import { addHalos, makeLandscape, makePuffs, makeSnowfall, softDot } from './landscape.js';
 
 /** Houses that are built alike share one file. Two that share stand the same way round, so the baked sun fits both. */
 const shells = { north: 'west', east: 'mango' };
@@ -40,7 +43,7 @@ export async function createWorld(host, season = christmas) {
   renderer.toneMappingExposure = 1.0;
 
   const inLight = indoorLight(), baked = bakedMaterial(), roomMaterial = Object.assign(bakedMaterial({ fog: false }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-  const landscaping = makeLandscapeAfterShade(scene, lowPower);
+  const detail = makeDetail(lowPower), landscaping = makeLandscapeAfterShade(scene, lowPower, detail);
   const loadHouses = Promise.all(cottages.map(async c => {
     const [shell, interior] = await Promise.all([standing('house_' + (shells[c.id] ?? c.id), baked), standing('rooms_' + (rooms[c.id] ?? c.id), roomMaterial)]);
     for (const part of [shell, interior]) {
@@ -51,23 +54,21 @@ export async function createWorld(host, season = christmas) {
     }
     const hearth = cottageFurniture(c)[0], fireplace = cottagePoint(c, hearth.x, hearth.z + .6);
     interior.add(makeFire(hearth));
-    const mid = new THREE.Group(), far = new THREE.Group(), hall = new THREE.Group();
-    for (const mesh of shell.children) {
-      mid.add(new THREE.Mesh(thinOf(mesh.userData.part, .12), baked));
-      far.add(new THREE.Mesh(thinOf(mesh.userData.part, lowPower ? .34 : .26), baked));
-    }
+    // a tablet never draws the finest walls
+    for (const mesh of shell.children) detail.watch(mesh, { cells: [.12, .26, .5], least: lowPower ? 1 : 0 });
+    for (const mesh of interior.children) mesh.userData.watched = true;
+    const hall = new THREE.Group();
     for (const mesh of interior.children) if (mesh.userData.part) hall.add(new THREE.Mesh(thinOf(mesh.userData.part, lowPower ? .24 : .16), roomMaterial));
-    for (const [light, full] of [[mid, shell], [far, shell], [hall, interior]]) {
-      light.position.copy(full.position);
-      light.rotation.copy(full.rotation);
-      light.visible = false;
-      scene.add(light);
-    }
-    return { cottage: c, interior, shell, mid, far, hall, door: cottagePoint(c, 0, c.d / 2), fireplace, floor: cottageFloor(c) };
+    for (const mesh of hall.children) mesh.userData.watched = true;
+    hall.position.copy(interior.position);
+    hall.rotation.copy(interior.rotation);
+    hall.visible = false;
+    scene.add(hall);
+    return { cottage: c, interior, hall, door: cottagePoint(c, 0, c.d / 2), fireplace, floor: cottageFloor(c) };
   }));
   const files = Promise.all(['kit', 'person', 'table', 'cheese', 'bank', 'sign', 'star', 'log', 'plank', 'arrow', 'snowman', 'sledge', 'woodpile', 'hand_lantern', 'bauble_red', 'bauble_gold', 'bauble_blue'].filter(n => n !== 'hand_lantern').map(async n => [n, await loadModel(n)]));
   const lila = await makeAnimal(scene, 'lila', { scale: 1.12, long: true, lowPower });
-  const [tiger, buildings, { firs }, loaded] = await Promise.all([
+  const [tiger, buildings, { trees, grass, blown }, loaded] = await Promise.all([
     makeAnimal(scene, 'tiger', { scale: .74, long: true, lowPower, seed: 1 }), loadHouses, landscaping, files
   ]);
   const model = Object.fromEntries(loaded), kit = model.kit;
@@ -133,7 +134,7 @@ export async function createWorld(host, season = christmas) {
     mound.add(simple('bank'));
     return [bank.id, mound];
   }));
-  const pawTrail = makePawTrail(scene);
+  const pawTrail = makePawTrail(scene, lowPower);
   let displayedHide = null, displayedFork = null;
   const baubles = new Map(ornaments.map(o => {
     const group = at(scene, o.x, o.z);
@@ -145,7 +146,7 @@ export async function createWorld(host, season = christmas) {
   table.add(simple('table'), cheeseWedge, cover);
   cheeseWedge.position.y = cover.position.y = .785;
   cover.scale.setScalar(1.12);
-  const snowfall = makeSnowfall(scene, lowPower), puffs = makePuffs(scene), print = makePrints(scene, lowPower ? 140 : 240);
+  const snowfall = makeSnowfall(scene, lowPower), puffs = makePuffs(scene), prints = makeImprints(scene, lowPower ? 150 : 320, { fade: true, fine: !lowPower });
   if (!season.snowfall) snowfall.flakes.visible = false;
   const canopySnow = makeCanopySnow(scene, lowPower);
   const iceToy = snowball();
@@ -204,27 +205,26 @@ export async function createWorld(host, season = christmas) {
     applyResolution(showingPortrait);
     renderer.setSize(width, height, false);
     renderer.getDrawingBufferSize(drawn);
-    for (const tall of [snowfall.tall, puffs.tall, halos.material.uniforms.tall]) tall.value = drawn.y;
+    for (const tall of [snowfall.tall, puffs.tall, blown.tall, halos.material.uniforms.tall]) tall.value = drawn.y;
   }
   /** Prints where a paw comes down, a little snow behind quick feet, and a ring of it where a cat lands. */
-  const beats = new Map();
-  function leaveMarks(cat, actor, step, size, dt) {
-    const { x, z, y, facing } = actor;
+  function leaveMarks(actor, step, size, dt) {
+    const { x, z, y } = actor;
     const ground = floorAt(x, z), snowy = !cottageAt(x, z) && !isLakeIce(x, z);
     if (!snowy) return;
-    const beat = Math.floor(step.phase * 4), was = beats.get(cat);
     if (step.landed) for (let i = 0; i < 14; i++) {
       const a = i / 14 * PI * 2;
       puffs.puff(x + sin(a) * .2, ground + .08, z + cos(a) * .2, { vx: sin(a) * 1.5, vy: .9 + Math.random() * .7, vz: cos(a) * 1.5, fall: 4.5, size: .13, grow: .25, life: .6, alpha: .62 });
     }
-    if (beat === was || !step.down || step.speed < .2) return;
-    beats.set(cat, beat);
     if (y - ground > .15) return;
-    const hind = beat % 2, side = beat % 4 < 2 ? -1 : 1, s = sin(facing), c = cos(facing), a = side * .105 * cat.scale, b = (hind ? .30 : -.36) * cat.scale;
-    const px = x + c * a + s * b, pz = z - s * a + c * b;
-    print(px, pz, facing + (Math.random() - .5) * .2, size);
-    if (step.speed > 5.5) for (let i = 0; i < 2; i++) puffs.puff(px, ground + .05, pz, { vx: s * (1.4 + Math.random()), vy: 1.2 + Math.random(), vz: c * (1.4 + Math.random()), fall: 5, size: .10, grow: .22, life: .5, alpha: .55 });
+    const s = sin(step.heading), c = cos(step.heading);
+    for (const { x: px, z: pz } of step.fell) {
+      prints.press('cat', px, pz, step.heading + (Math.random() - .5) * .2, size * 1.75);
+      if (step.speed > 5.5) for (let i = 0; i < 2; i++) puffs.puff(px, ground + .05, pz, { vx: s * (1.4 + Math.random()), vy: 1.2 + Math.random(), vz: c * (1.4 + Math.random()), fall: 5, size: .10, grow: .22, life: .5, alpha: .55 });
+    }
   }
+  scene.updateMatrixWorld(true);
+  detail.watchAll(scene, material => material === inside_ || material === roomMaterial);
   new ResizeObserver(resize).observe(host);
   resize();
 
@@ -259,16 +259,12 @@ export async function createWorld(host, season = christmas) {
       const { player, kitten, yaw, pitch, invited, mischief, collected, finished, cheeseSaved } = state;
       const inside = cottageAt(player.x, player.z);
       visibleRooms.clear();
-      for (const { cottage, interior, shell, mid, far, hall, door } of buildings) {
+      for (const { cottage, interior, hall, door } of buildings) {
         const open = !inside && Math.abs(player.x - door.x) < 8 && Math.abs(player.z - door.z) < 10;
         // through the door the light copy of the room will do
         interior.visible = cottage === inside;
         hall.visible = open;
         if (interior.visible || open) visibleRooms.add(cottage);
-        const away = Math.hypot(Math.max(0, Math.abs(camera.position.x - cottage.x) - cottage.w / 2), Math.max(0, Math.abs(camera.position.z - cottage.z) - cottage.d / 2));
-        shell.visible = !lowPower && away < 24 + (shell.visible ? 1 : 0);
-        far.visible = away > (lowPower ? 26 : 50) - (far.visible ? 1 : 0);
-        mid.visible = !shell.visible && !far.visible;
       }
       const upper = upstairs(inside, player.y);
       const stairs = onStairway(inside, player.x, player.z);
@@ -281,13 +277,14 @@ export async function createWorld(host, season = christmas) {
         iceToy.rotation.set(iceToy.position.z * 4.5, 0, -iceToy.position.x * 4.5);
       }
       clock.value = reduced ? 0 : time;
+      force.value = reduced ? 0 : 1;
       const flicker = reduced ? 0 : sin(time * 13) * .022 + sin(time * 43) * .012;
       roomMaterial.color.setScalar(1 + flicker);
       inLight.lamp.value = .62 * (1 + flicker * 2);
       const groomAge = state.groom?.age ?? null;
       for (const [cat, actor] of [[lila, player], [tiger, kitten]]) cat.setLight(cottageAt(actor.x, actor.z) ? inLight : cat.light);
       const strides = [
-        [lila, player, lila.pose(player, time, { reduced, groomAge, digAge: state.digSnow ? time - state.digSnow.start : null, indoors: Boolean(inside), watch: state.run ? null : { x: kitten.x, y: kitten.y, z: kitten.z, tall: .55 } }), .13],
+        [lila, player, lila.pose(player, time, { reduced, groomAge, digAge: state.digSnow ? time - state.digSnow.start : null, indoors: Boolean(inside), watch: state.run ? null : { x: kitten.x, y: kitten.y, z: kitten.z, tall: .55 }, gaze: state.lookedAt > time - 2.5 && !state.run ? yaw : null }), .13],
         [tiger, kitten, tiger.pose(kitten, time + .6, { reduced, groomAge, indoors: Boolean(cottageAt(kitten.x, kitten.z)), watch: { x: player.x, y: player.y, z: player.z, tall: .95 } }), .085]
       ];
       girl.root.visible = visibleRooms.has(marleyHouse);
@@ -313,7 +310,7 @@ export async function createWorld(host, season = christmas) {
       if (runnerModel.root.visible) runnerModel.pose(state.gardenMouseActor, time, { reduced, watch: near });
       dogModels.forEach((dog, i) => dog.pose(state.dogActors[i], time, { reduced, watch: near }));
       tiger.root.visible = !hide?.hidden;
-      for (const [cat, actor, step, size] of strides) if (cat.root.visible && !reduced) leaveMarks(cat, actor, step, size, dt);
+      for (const [cat, actor, step, size] of strides) if (cat.root.visible && !reduced) leaveMarks(actor, step, size, dt);
       const fork = activeFork(hide);
       if (hide !== displayedHide || fork !== displayedFork) {
         displayedHide = hide;
@@ -376,26 +373,33 @@ export async function createWorld(host, season = christmas) {
       while (distance < boom && walkable(centerX + dx * (distance + .24), centerZ + dz * (distance + .24), .13, player.y + 1.2)) distance += .24;
       const x = centerX + dx * distance, z = centerZ + dz * distance;
       let altitude = Math.max(floorAt(x, z) + 1.54, viewHeight + (inside ? 1.56 : 1.86) +
-        pitch * distance + runnerBlend * 1.75);
+        Math.max(-.24, pitch) * distance + runnerBlend * 1.75);
       if (inside && !upper && hasUpperFloor(inside, x, z)) {
         altitude = Math.min(altitude, cottageFloor(inside) + wallHeight - .31);
       }
       const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
       camera.position.lerp(projection.set(x, altitude, z), blend);
       const ahead = (1.6 + runnerBlend * 2.28) * (1 - groomBlend);
-      camera.lookAt(centerX - dx * ahead, viewHeight + .89 - pitch * .72 + runnerBlend * .22 - groomBlend * .26, centerZ - dz * ahead);
+      camera.lookAt(centerX - dx * ahead, viewHeight + .89 - pitch * .72 + Math.max(0, -.24 - pitch) * 9 + runnerBlend * .22 - groomBlend * .26, centerZ - dz * ahead);
       camera.updateMatrixWorld();
       cameraReady = true;
       snowfall.time.value += reduced ? 0 : dt;
+      const gust = gustAt(camera.position.x, camera.position.z);
+      snowfall.blown.value.x += gust * 6.0 * dt;
+      snowfall.blown.value.y += gust * 3.6 * dt;
+      blown.show(!inside);
+      grass.update(camera, [player, kitten]);
+      detail.update(camera, drawn.y);
       snowfall.flakes.visible = season.snowfall && !inside;
       canopySnow(state.treeSnow, time, reduced);
       digSnow(state.digSnow);
-      firs(camera, state.treeSnow, time, reduced);
+      trees(camera, drawn.y, state.treeSnow, time, reduced);
       if (!reduced && dt) {
         if ((smoke -= dt) < 0) {
           smoke = lowPower ? .34 : .2;
           const from = chimneys[Math.floor(Math.random() * chimneys.length)];
-          puffs.puff(from.x, from.y, from.z, { vx: .5, vy: 1.2, vz: .35, size: .5, grow: .38, life: 5.5, alpha: .26, color: [.86, .72, .74] });
+          const windy = gustAt(from.x, from.z);
+          puffs.puff(from.x, from.y, from.z, { vx: .5 + 2.6 * windy, vy: 1.2 - .5 * windy, vz: .35 + 1.5 * windy, size: .5, grow: .38, life: 5.5, alpha: .26, color: [.86, .72, .74] });
         }
         if ((breath -= dt) < 0 && !inside) {
           breath = player.moving ? 1.1 : 2.6;
@@ -468,9 +472,9 @@ export async function createWorld(host, season = christmas) {
 
 const chimneyTop = 9.1;
 
-async function makeLandscapeAfterShade(scene, lowPower) {
+async function makeLandscapeAfterShade(scene, lowPower, detail) {
   await loadShade();
-  return makeLandscape(scene, lowPower);
+  return makeLandscape(scene, lowPower, detail);
 }
 
 /** Flames in the hearth: two sheets across each other, each with three tongues. */
@@ -652,36 +656,13 @@ function makeMischiefProp(scene, task, kit, material) {
   return { root: stand, cottage: task.cottage, neat, mess };
 }
 
-function makePawTrail(scene) {
-  const root = new THREE.Group();
+function makePawTrail(scene, lowPower) {
+  const root = new THREE.Group(), marks = makeImprints(root, 24, { fine: !lowPower });
   scene.add(root);
   root.visible = false;
-  const geometry = new THREE.PlaneGeometry().rotateX(-Math.PI / 2);
-  const marks = new Map();
-  for (const mark of ['cat', 'dog', 'bird', 'boot']) {
-    const map = new THREE.CanvasTexture(makeTrackStamp(mark));
-    map.colorSpace = THREE.SRGBColorSpace;
-    const material = new THREE.MeshBasicMaterial({
-      map, transparent: true, opacity: .77, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
-    });
-    const stamps = new THREE.InstancedMesh(geometry, material, 10);
-    stamps.frustumCulled = false;
-    stamps.count = 0;
-    root.add(stamps);
-    marks.set(mark, stamps);
-  }
-  const dummy = new THREE.Object3D();
-  function stamp(mark, x, z, angle, size) {
-    if (!walkable(x, z, .1)) return;
-    const stamps = marks.get(mark);
-    dummy.position.set(x, floorAt(x, z) + .032, z);
-    dummy.rotation.y = angle + Math.PI;
-    dummy.scale.set(size, 1, size);
-    dummy.updateMatrix();
-    stamps.setMatrixAt(stamps.count++, dummy.matrix);
-  }
+  const stamp = (mark, x, z, angle, size) => { if (walkable(x, z, .1)) marks.press(mark, x, z, angle + Math.PI, size * 1.3); };
   return { root, place({ bank, from, forks }, fork) {
-    for (const stamps of marks.values()) stamps.count = 0;
+    marks.clear();
     if (fork) {
       for (const option of fork.options) {
         const sin = Math.sin(option.angle), cos = Math.cos(option.angle);
@@ -701,7 +682,6 @@ function makePawTrail(scene) {
         stamp('cat', bank.x + dx * radius + dz * side, bank.z + dz * radius - dx * side, Math.atan2(-dx, -dz), .32);
       }
     }
-    for (const stamps of marks.values()) stamps.instanceMatrix.needsUpdate = true;
   } };
 }
 

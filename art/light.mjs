@@ -57,9 +57,10 @@ function cut(s, most) {
 
 /**
  * Lights every corner and writes assets/NAME.bin: a line of JSON, then numbers. A part has places in 16 bits and colours in 8 (their
- * root, so that the dark keeps its steps). Parts named in `keep` stay unlit and get normals: the game lights them.
+ * root, so that the dark keeps its steps). Parts named in `keep` stay unlit and get normals: the game lights them. Those in `apart` are lit,
+ * but stay parts of their own: the game grows leaves or needles from them.
  */
-export function bake(m, { turn = 0, lamps = [], inside = null, most = 0, ground = 0, far, ways, gain = 1, keep = [], split = null, drop = true } = {}) {
+export function bake(m, { turn = 0, lamps = [], inside = null, most = 0, ground = 0, far, ways, gain = 1, keep = [], split = null, drop = true, apart = [] } = {}) {
   const c = cos(-turn), s0 = sin(-turn), sun = [SUN[0] * c + SUN[2] * s0, SUN[1], -SUN[0] * s0 + SUN[2] * c], parts = [];
   if (most) m.stuffs.forEach((s) => { if (!s.glow && s.idx.length) cut(s, most); });
   const tris = soup(m.stuffs); if (ground !== null) for (const q of [[-60, 60, 60, 60, 60, -60], [-60, 60, 60, -60, -60, -60]]) tris.push(q[0], ground, q[1], q[2], ground, q[3], q[4], ground, q[5]);
@@ -68,7 +69,7 @@ export function bake(m, { turn = 0, lamps = [], inside = null, most = 0, ground 
     if (!s.idx.length) continue; const n = s.pos.length / 3, light = !s.glow && !keep.includes(s.name), col = new Float32Array(n * 3), dead = new Uint8Array(n), used = new Set(s.idx);
     for (const i of used) { const p = s.pos.slice(i * 3, i * 3 + 3), nn = s.nor.slice(i * 3, i * 3 + 3); let l = [1, 1, 1]; if (light) { l = lit(tree, p, nn, { lamps, sun, inside, far, ways, seed: i % 977, turn }); if (max(...l) < 0.012 || (ground !== null && p[1] < ground - 0.3)) dead[i] = 1; } for (let k = 0; k < 3; k++) col[i * 3 + k] = s.col[i * 3 + k] * s.color[k] * (light ? l[k] * gain : s.glow ? s.glow * 1.5 : 1); }
     const idx = []; for (let i = 0; i < s.idx.length; i += 3) if (!drop || !(dead[s.idx[i]] && dead[s.idx[i + 1]] && dead[s.idx[i + 2]])) idx.push(s.idx[i], s.idx[i + 1], s.idx[i + 2]);
-    const kind = light || s.glow ? 'baked' : s.name; let part = parts.find((q) => q.name === kind); if (!part) parts.push(part = { name: kind, pos: [], col: [], nor: [], idx: [], lit: !light && !s.glow });
+    const kind = apart.includes(s.name) ? s.name : light || s.glow ? 'baked' : s.name; let part = parts.find((q) => q.name === kind); if (!part) parts.push(part = { name: kind, pos: [], col: [], nor: [], idx: [], lit: !light && !s.glow });
     const first = part.pos.length / 3; for (const v of s.pos) part.pos.push(v); for (const v of col) part.col.push(v); for (const v of s.nor) part.nor.push(v); for (const i of idx) part.idx.push(i + first);
   }
   return write(m.name, split ? parts.flatMap((p) => cutUp(p, split)) : parts);

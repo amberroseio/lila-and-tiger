@@ -30,13 +30,36 @@ function fir(m, seed, { tall = 8, rings = 11, snow = 1, dense = 1, lights = fals
   if (snow) blob(g.snow, [0, tall - 0.42, 0], [0.10, 0.26, 0.10], (p) => snowy(p), 8, 6, 0.3);
   else blob(g.needle, [0, tall - 0.42, 0], [0.09, 0.40, 0.09], green, 7, 5);
 }
-[1, 2, 3].forEach((k) => make(`fir_${k}`, (m) => { fir(m, k * 71 + 5, { rings: 10 + (k % 2), dense: 0.92 + k * 0.05 }); const s = m.stuff('snow_foot', { rough: 0.9 }); s.sheet((u, v) => { const a = u * TAU, r = v * (1.5 + 0.5 * noise(cos(a) * 2 + k, sin(a) * 2, 1)); return [cos(a) * r, 0.30 * (1 - v) ** 1.5 - 0.07 * v, sin(a) * r]; }, 12, 3, (p, u, v, n) => snowy(p, n), () => BELOW); K.save(m, { far: 2.2, gain: 1.05 }); }));
+[1, 2, 3].forEach((k) => make(`fir_${k}`, (m) => { fir(m, k * 71 + 5, { rings: 10 + (k % 2), dense: 0.92 + k * 0.05 }); const s = m.stuff('snow_foot', { rough: 0.9 }); s.sheet((u, v) => { const a = u * TAU, r = v * (1.5 + 0.5 * noise(cos(a) * 2 + k, sin(a) * 2, 1)); return [cos(a) * r, 0.30 * (1 - v) ** 1.5 - 0.07 * v, sin(a) * r]; }, 12, 3, (p, u, v, n) => snowy(p, n), () => BELOW); K.save(m, { far: 2.2, gain: 1.05, apart: ['needles'] }); }));
 make('christmas_tree', (m) => {
   fir(m, 777, { tall: 8.4, rings: 13, dense: 1.18, snow: 0.45, lights: true }); const s = m.stuff('star_gold', { glow: 1.1 }), P = (i, z) => { const a = i / 10 * TAU + PI / 2, r = i % 2 ? 0.20 : 0.48; return [cos(a) * r, 8.62 + sin(a) * r, z]; };
   for (let i = 0; i < 10; i++) for (const z of [-1, 1]) { const a = P(i, 0), b = P((i + 1) % 10, 0), c = [0, 8.62, z * 0.14], n = unit(mul(cross(sub(b, a), sub(c, a)), z)); z > 0 ? s.tri(a, b, c, [1, 0.68, 0.25], [1, 0.68, 0.25], [1, 0.86, 0.5], n) : s.tri(b, a, c, [1, 0.68, 0.25], [1, 0.68, 0.25], [1, 0.86, 0.5], n); }
   // presents under it
   const box = m.stuff('paper', { rough: 0.55 }), band = m.stuff('ribbon_cloth', { rough: 0.4 }), R = dice(5); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + 0.3, r = R.of(1.7, 2.35), w = R.of(0.42, 0.72), h = R.of(0.28, 0.6), at = pose([cos(a) * r, h / 2 - 0.02, sin(a) * r], R.of(0, 3)), c = [0xb3202c, 0x2c5f4a, 0xe2d3b4, 0x35557f][i % 4], b = [0xe0b45c, 0xf0e6d2, 0xb3202c, 0xe0b45c][i % 4]; block(box, [0, 0, 0], [w, h, w * 0.86], c, { at, edge: 0.012 }); block(band, [0, 0, 0], [w * 0.16, h + 0.02, w * 0.86 + 0.02], b, { at, edge: 0 }); block(band, [0, 0, 0], [w + 0.02, h + 0.02, w * 0.14], b, { at, edge: 0 }); for (const s2 of [-1, 1]) blob(band, [s2 * 0.09, h / 2 + 0.06, 0], [0.10, 0.055, 0.06], b, 8, 6, 0, at); }
-  K.save(m, { far: 2.2, lamps: [{ at: [0, 1.2, 3.2], color: [1.6, 0.9, 0.4], reach: 5 }, { at: [3.0, 2.4, 0], color: [1.6, 0.9, 0.4], reach: 5 }, { at: [0, 2.4, -3], color: [1.6, 0.9, 0.4], reach: 5 }, { at: [-3, 2.4, 0], color: [1.4, 0.8, 0.35], reach: 5 }] });
+  K.save(m, { far: 2.2, apart: ['needles'], lamps: [{ at: [0, 1.2, 3.2], color: [1.6, 0.9, 0.4], reach: 5 }, { at: [3.0, 2.4, 0], color: [1.6, 0.9, 0.4], reach: 5 }, { at: [0, 2.4, -3], color: [1.6, 0.9, 0.4], reach: 5 }, { at: [-3, 2.4, 0], color: [1.4, 0.8, 0.35], reach: 5 }] });
+});
+
+/** A beech of eight metres: limbs that fork four times, snow along them, and at every twig's end a clump of copper leaves. */
+function beech(m, seed) {
+  const R = dice(seed), wood = m.stuff('bark', { rough: 0.9 }), leaf = m.stuff('leaves', { rough: 0.8 }), snow = m.stuff('snow', { rough: 0.9 }), tones = [0x6e3418, 0x8f4a20, 0xb4672c, 0xc98a45].map(hex);
+  const clump = (p, big) => { for (let k = 0; k < 4; k++) { const a = R.of(0, TAU), N = unit([cos(a), R.of(0.1, 0.9), sin(a)]), A = unit(cross(N, [0.1, 1, 0.2])), B = cross(N, A), c = add(p, mul(N, big * 0.35)), n = 5, col = blend(tones[floor(R() * 4)], tones[floor(R() * 4)], R()), ring = Array.from({ length: n }, (_, i) => { const b = (i + R.of(-0.3, 0.3)) / n * TAU, r = big * R.of(0.55, 1.1); return add(c, add(mul(A, cos(b) * r), add(mul(B, sin(b) * r * 0.8), mul(N, -r * 0.25)))); }); for (let i = 0; i < n; i++) leaf.tri(c, ring[i], ring[(i + 1) % n], blend(col, [1, 0.8, 0.5], 0.1), mul(col, 0.8), mul(col, 0.8), N); } };
+  const grow = (from, way, long, r, deep) => {
+    const side = unit([R.of(-1, 1), R.of(-0.2, 0.5), R.of(-1, 1)]), mid = add(from, add(mul(way, long * 0.5), mul(side, long * 0.09))), end = add(from, add(mul(way, long), [0, deep < 2 ? long * 0.10 : -long * 0.04, 0]));
+    tube(wood, [from, mid, end], (v) => mix(r, r * 0.60, v), (p) => tint(blend(hex(0x6d6660), hex(0x4a3f3c), deep / 4), p, 0.4, 3), [9, 6, 4, 3, 3][deep]);
+    if (deep > 0 && deep < 4 && way[1] < 0.88) { const w = r * 0.95, side2 = unit(cross(way, [0, 1, 0])), on = (v, s) => { const q = v < 0.5 ? add(from, mul(sub(mid, from), v * 2)) : add(mid, mul(sub(end, mid), v * 2 - 1)), rr = mix(r, r * 0.6, v) * 0.8 + 0.008; return add(q, add(mul(side2, s * w * 0.95), [0, rr + (1 - s * s) * (0.025 + rr * 0.5), 0])); }; snow.sheet((u, v) => on(mix(0.08, 0.94, v), u * 2 - 1), 2, 4, (p, u, v, n) => snowy(p, n), () => BELOW); }
+    if (deep >= 3) clump(end, R.of(0.30, 0.46)); if (deep === 4) return;
+    const n = deep === 0 ? 7 : deep === 3 ? 2 : 3, turn = R.of(0, TAU);
+    for (let i = 0; i < n; i++) { const a = turn + i / n * TAU + R.of(-0.35, 0.35), v = deep === 0 ? mix(0.42, 1, i / (n - 1)) : R.of(0.55, 1), out = deep === 0 ? mix(1.15, 0.35, v) : R.of(0.55, 0.95), A = unit(cross(way, [0.3, 0.2, 1])), B = cross(way, A), w = unit(add(way, add(mul(A, cos(a) * out), add(mul(B, sin(a) * out), [0, 0.12, 0])))), p = v < 0.5 ? add(from, mul(sub(mid, from), v * 2)) : add(mid, mul(sub(end, mid), v * 2 - 1)); grow(p, w, long * (deep === 0 ? 0.52 : 0.62) * R.of(0.85, 1.15), r * (deep === 0 ? 0.42 : 0.55), deep + 1); }
+  };
+  grow([0, -0.25, 0], unit([0.03, 1, -0.02]), 4.7, 0.21, 0);
+  snow.sheet((u, v) => { const a = u * TAU, r = v * (1.1 + 0.4 * noise(cos(a) * 2 + seed, sin(a) * 2, 1)); return [cos(a) * r, 0.24 * (1 - v) ** 1.5 - 0.07 * v, sin(a) * r]; }, 12, 3, (p, u, v, n) => snowy(p, n), () => BELOW);
+}
+[1, 2].forEach((k) => make(`beech_${k}`, (m) => { beech(m, k * 37 + 4); K.save(m, { far: 2.0, gain: 1.1, apart: ['leaves'] }); }));
+make('holly', (m) => {
+  const R = dice(88), leaf = m.stuff('leaves', { rough: 0.4 }), berry = m.stuff('berries', { rough: 0.3 }), snow = m.stuff('snow', { rough: 0.9 }), lumps = [[0, 0.55, 0, 0.52], [0.34, 0.42, 0.12, 0.40], [-0.30, 0.40, 0.20, 0.42], [0.05, 0.38, -0.36, 0.40], [0.02, 0.88, 0.02, 0.36]];
+  for (const [x, y, z, r] of lumps) { blob(leaf, [x, y, z], [r, r * 0.95, r], (p) => tint(blend(hex(0x14301f), hex(0x2c5a34), clamp(p[1])), p, 0.5, 6), 11, 7, 0.55); if (y > 0.4) blob(snow, [x, y + r * 0.76, z], [r * 0.72, r * 0.26, r * 0.72], (p, u, v, n) => snowy(p, n), 10, 5, 0.5); }
+  for (let i = 0; i < 26; i++) { const [x, y, z, r] = lumps[i % 5], a = R.of(0, TAU), b = R.of(-0.2, 0.75), q = [x + cos(a) * cos(b) * r * 1.06, y + sin(b) * r * 1.02, z + sin(a) * cos(b) * r * 1.06]; for (let k = 0; k < 3; k++) blob(berry, add(q, [R.of(-0.035, 0.035), R.of(-0.03, 0.03), R.of(-0.035, 0.035)]), [0.022, 0.022, 0.022], hex(0xc81f24), 5, 3); }
+  K.save(m, { far: 1.6, gain: 1.15, apart: ['leaves'] });
 });
 
 const lakeEdge = (a) => 1 + 0.055 * cos(a * 3 + 0.9) + 0.038 * sin(a * 5);
@@ -79,6 +102,13 @@ make('pine', (m) => {
   const R = dice(1234), g = m.stuff('needles', { rough: 0.9 }), s = m.stuff('snow', { rough: 0.9 }), sides = 6, tall = 8;
   for (let t = 0; t < 5; t++) { const y0 = tall * (0.07 + 0.80 * t / 5), h = tall * (0.34 - 0.02 * t), r = tall * 0.225 * (1 - t / 5) ** 0.9 + 0.10, up = [0, y0 + h, 0], e = []; for (let k = 0; k < sides * 2; k++) { const b = t * 1.3 + k / sides / 2 * TAU, rr = r * (k % 2 ? 0.80 : 1.05) * R.of(0.84, 1.16); e.push([cos(b) * rr, y0 - (k % 2 ? r * 0.05 : r * 0.24) + R.of(-0.10, 0.10), sin(b) * rr]); }
     for (let k = 0; k < sides * 2; k++) { const A = e[k], B = e[(k + 1) % e.length], cover = R.of(0.50, 0.80), mid = (P) => add(mul(P, cover), mul(up, 1 - cover)), nn = unit([(A[0] + B[0]) / 2, r * 0.8, (A[2] + B[2]) / 2]), d = hex(0x1b3731), l = hex(0x33584a), c = blend(SHADE, SNOW, R.of(0.4, 1)); g.tri(B, A, mid(A), d, d, l, nn); g.tri(B, mid(A), mid(B), d, l, l, nn); s.tri(mid(B), mid(A), up, c, c, c, unit([nn[0], 1.2, nn[2]])); } }
+  K.save(m, { far: 3, gain: 1.05 });
+});
+// the same tree for the far hills: three tiers of five sides
+make('pine_far', (m) => {
+  const R = dice(77), g = m.stuff('needles', { rough: 0.9 }), s = m.stuff('snow', { rough: 0.9 }), tall = 8;
+  for (let t = 0; t < 3; t++) { const y0 = tall * (0.07 + 0.80 * t / 3), h = tall * (0.44 - 0.03 * t), r = tall * 0.215 * (1 - t / 3) ** 0.9 + 0.12, up = [0, y0 + h, 0], e = Array.from({ length: 5 }, (_, k) => { const b = t * 1.3 + k / 5 * TAU, rr = r * R.of(0.88, 1.12); return [cos(b) * rr, y0 - r * 0.15 + R.of(-0.1, 0.1), sin(b) * rr]; });
+    for (let k = 0; k < 5; k++) { const A = e[k], B = e[(k + 1) % 5], cover = 0.64, low = (P) => add(mul(P, cover), mul(up, 1 - cover)), nn = unit([(A[0] + B[0]) / 2, r * 0.8, (A[2] + B[2]) / 2]), d = hex(0x1b3731), l = hex(0x33584a), c = blend(SHADE, SNOW, 0.7); g.tri(B, A, low(A), d, d, l, nn); g.tri(B, low(A), low(B), d, l, l, nn); s.tri(low(B), low(A), up, c, c, c, unit([nn[0], 1.2, nn[2]])); } }
   K.save(m, { far: 3, gain: 1.05 });
 });
 if (!want.length || want.includes('pine')) {

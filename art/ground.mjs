@@ -8,7 +8,7 @@ import { Tree, unit, clamp, ease, blend, billows, noise } from './vendor/sculpt.
 import { jpeg } from './vendor/jpeg.mjs';
 import { readModel } from '../model-file.js';
 import { SUN, SUN_COLOR, skyAt } from './light.mjs';
-import { cottages, cottageFloor, cottagePoint, floorAt, pathDistance, villageFirs, lampPosts, snowbanks, isLakeIce, wallHeight } from '../village.js';
+import { cottages, cottageFloor, cottagePoint, floorAt, pathDistance, villageFirs, villageBeeches, hollies, lampPosts, snowbanks, isLakeIce, wallHeight } from '../village.js';
 const { sin, cos, abs, min, max, sqrt, hypot, floor, round, PI } = Math;
 const SIZE = 1536, WIDE = 96.8, CELL = WIDE / SIZE, SOFT = 384, PROBE = 194;
 const place = (i, n) => (i + 0.5) / n * WIDE - WIDE / 2;
@@ -19,6 +19,8 @@ function world() {
   const shell = { north: 'west', east: 'mango' };
   for (const c of cottages) put(`house_${shell[c.id] ?? c.id}`, c.x, cottageFloor(c), c.z, c.turn);
   villageFirs.forEach((t, i) => put(i ? `fir_${i % 3 + 1}` : 'christmas_tree', t.x, floorAt(t.x, t.z), t.z, 0, i ? t.height / 8 : 1));
+  villageBeeches.forEach((t, i) => put(`beech_${i % 2 + 1}`, t.x, floorAt(t.x, t.z), t.z, 0, t.height / 8));
+  for (const t of hollies) put('holly', t.x, floorAt(t.x, t.z), t.z, 0, t.size);
   for (const [x, z] of lampPosts) put('lantern', x, floorAt(x, z), z);
   for (const b of snowbanks) put('bank', b.x, floorAt(b.x, b.z), b.z);
   put('rim', 0, 0, 0); put('sign', 1.8, floorAt(1.8, -14.8), -14.8);

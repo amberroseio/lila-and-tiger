@@ -1,11 +1,13 @@
 import * as THREE from './vendor/three.module.min.js';
 import { loadModel, geometryOf, picture, thinOf } from './models.js';
 import { lightHere, litMaterial, shadowMaterial, shadeAt, SUN } from './light.js';
-import { cottageAt, floorAt } from './village.js?v=22';
+import { floorAt } from './village.js?v=23';
 
 const { min, max, abs, hypot, exp, sin, cos, PI } = Math, smooth = THREE.MathUtils.smoothstep;
 /** Metres of ground that go by in one round of the feet, for a cat of size 1. The clips are made for exactly this. */
-const STRIDE = { Walk: .5625, Trot: 1.15, Run: 2.261 };
+const STRIDE = { Walk: .5625, Trot: 1.4737, Run: 2.7273 };
+/** When each paw comes down in a round: front left, front right, hind left, hind right. As in art/gaits.mjs. */
+const FALLS = { Walk: [.25, .75, 0, .5], Trot: [.5, 0, .02, .52], Run: [.60, .49, .06, 0] };
 const NECK = 2, HEAD = 3, CHEST = 1, TAIL = 4;
 
 /** Turns and places of all bones at a moment of a clip, added with a weight. */
@@ -109,11 +111,14 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     bones[HEAD].add(tongue);
   }
 
-  const mover = new Mover(motion, bones), weights = { Stand: 1 }, here = { sun: 1, lamp: 0 }, was = { x: 0, y: 0, z: 0, facing: 0 };
-  let last = null, speed = 0, rise = 0, phase = seed * .37, idle = seed * 3, landed = 9, wasDown = true, spin = 0, look = 0, nod = 0, lean = 0, restless = 0;
-  const steps = { phase: 0, speed: 0, down: true, landed: false, running: false };
+  const mover = new Mover(motion, bones), weights = { Stand: 1 }, here = { sun: 1, lamp: 0 }, was = { x: 0, y: 0, z: 0 };
+  let last = null, speed = 0, rise = 0, phase = seed * .37, idle = seed * 3, landed = 9, wasDown = true, spin = 0, look = 0, nod = 0, lean = 0, restless = 0, heading = null, swing = 0, gait = 'Walk', quicken = 0, wasSpeed = 0, rock = 0, rocking = 0, tilt = 0;
+  // the tail follows as a rope does: each piece turns after the one before it
+  const rope = [0, 0, 0, 0, 0, 0], drop = [0, 0, 0, 0, 0, 0];
+  const steps = { phase: 0, speed: 0, down: true, landed: false, running: false, fell: [] };
+  const paws = ['frontL3', 'frontR3', 'hindL4', 'hindR4'].map(n => bones.find(b => b.name === n)), paw = new THREE.Vector3();
 
-  function pose(actor, time, { reduced = false, groomAge = null, digAge = null, watch = null, indoors = false, washed = false } = {}) {
+  function pose(actor, time, { reduced = false, groomAge = null, digAge = null, watch = null, gaze = null, indoors = false, washed = false } = {}) {
     const dt = last === null ? 0 : max(0, min(.1, time - last)), moved = last === null ? 0 : hypot(actor.x - was.x, actor.z - was.z);
     const still = reduced && !actor.moving;
     last = time;
@@ -123,19 +128,31 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     if (!actor.moving && speed < .25) speed = 0;
     const down = actor.grounded !== false;
     if (dt > 0) rise += ((actor.y - was.y) / dt - rise) * (1 - exp(-dt * 26));
-    const turning = dt > 0 ? wrap(actor.facing - was.facing) / dt : 0;
-    spin += (max(-7, min(7, turning)) - spin) * (1 - exp(-dt * 9));
-    Object.assign(was, { x: actor.x, y: actor.y, z: actor.z, facing: actor.facing });
+    // the game may turn an animal at once; its body needs time for it, and more of it when it has to step round on the spot
+    if (heading === null || moved > 1.5 || actor.portrait || dt === 0) { heading = actor.facing; swing = 0; }
+    const going = speed > .12 && moved < 1.5, most = groomAge !== null ? 14 : going ? 5 + speed * .55 : 3.6;
+    const asked = max(-most, min(most, wrap(actor.facing - heading) * (groomAge !== null ? 20 : going ? 13 : 7)));
+    swing += (asked - swing) * (1 - exp(-dt * 18));
+    heading = wrap(heading + swing * dt);
+    spin += (max(-7, min(7, swing)) - spin) * (1 - exp(-dt * 12));
+    Object.assign(was, { x: actor.x, y: actor.y, z: actor.z });
+    quicken += ((dt > 0 ? (speed - wasSpeed) / dt : 0) - quicken) * (1 - exp(-dt * 12));
+    wasSpeed = speed;
     steps.landed = down && !wasDown;
     landed = down ? (wasDown ? landed + dt : 0) : 9;
     wasDown = down;
 
     // which way of going: a slow walk, a trot, or a gallop as soon as a trot would need its feet too fast
     const perTrot = speed / (STRIDE.Trot * scale), perWalk = speed / (STRIDE.Walk * scale);
-    const gait = perWalk < 2.4 ? 'Walk' : perTrot < 3.7 && !actor.running ? 'Trot' : 'Run';
-    const moving = speed > .12 && moved < 1.5;
+    // (it keeps to its gait a little beyond the border, so that it doesn't change feet all the time)
+    if (perWalk < (gait === 'Walk' ? 2.6 : 2.1)) gait = 'Walk';
+    else gait = perTrot < (gait === 'Run' ? 2.9 : 3.4) && !(actor.running && perTrot > 1.8) ? 'Trot' : 'Run';
+    const moving = going, pivot = !moving && down && !still && !actor.skidding && !actor.portrait && groomAge === null ? smooth(abs(swing), .25, 1.4) : 0;
+    const before = phase;
     if (moving && down) phase += moved / (STRIDE[gait] * scale);
-    idle = moving || !down || digAge !== null && digAge < 1 || groomAge !== null || actor.sniff ? 0 : idle + dt;
+    // small steps to turn round on the spot; and the last step before a stop is finished, not dropped
+    else if (down) phase += dt * max(abs(swing) * .55, 1.3 * ((weights.Walk ?? 0) + (weights.Trot ?? 0) + (weights.Run ?? 0)));
+    idle = moving || pivot > .5 || !down || digAge !== null && digAge < 1 || groomAge !== null || actor.sniff ? 0 : idle + dt;
     let want = 'Stand';
     const digs = digAge !== null && digAge >= 0 && digAge < .42 && down;
     if (!down) want = 'Jump';
@@ -143,6 +160,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     else if (landed < .36 && !moving) want = 'Land';
     else if (actor.skidding) want = 'Slide';
     else if (moving) want = gait;
+    else if (pivot > .15) want = 'Turn';
     else if (actor.sniff) want = 'Sniff';
     else if (actor.portrait) want = 'Stand';
     else if (groomAge !== null) want = name === 'lila' ? 'Stand' : 'Sit';
@@ -166,6 +184,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     for (const k in weights) {
       const w = weights[k] / sum;
       if (k === 'Walk' || k === 'Trot' || k === 'Run') mover.add(k, phase, w);
+      else if (k === 'Turn') { mover.add('Walk', phase, w * .6); mover.add('Stand', slow / mover.clips.Stand.seconds, w * .4); }
       else if (k === 'Jump') mover.add(k, max(.06, min(.94, .5 - rise / 11)), w, true);
       else if (k === 'Land') mover.add(k, landed / .42, w, true);
       else if (k === 'Dig') mover.add(k, (digAge ?? 0) / .42, w, true);
@@ -176,10 +195,13 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
 
     // on top of the clips: it leans into a turn, looks where it goes, and looks at whom it knows
     const run = min(1, speed / 6);
-    lean += ((moving ? spin * .05 * (.4 + run) : 0) - lean) * (1 - exp(-dt * 8));
-    let aim = moving ? max(-.5, min(.5, spin * .16)) : 0, dip = 0;
-    if (watch && !moving && groomAge === null && !actor.portrait) {
-      const dx = watch.x - actor.x, dz = watch.z - actor.z, far = hypot(dx, dz), off = wrap(Math.atan2(-dx, -dz) - actor.facing);
+    lean += ((moving ? spin * .05 * (.4 + run) : spin * .05) - lean) * (1 - exp(-dt * 8));
+    // the head turns first, the body comes after it
+    const ahead = wrap(actor.facing - heading);
+    let aim = moving || pivot > .1 ? max(-.75, min(.75, spin * .09 + ahead * .7)) : 0, dip = 0;
+    if (gaze !== null && !moving && groomAge === null) aim = max(-1.1, min(1.1, wrap(gaze - heading)));
+    else if (watch && !moving && pivot < .1 && groomAge === null && !actor.portrait) {
+      const dx = watch.x - actor.x, dz = watch.z - actor.z, far = hypot(dx, dz), off = wrap(Math.atan2(-dx, -dz) - heading);
       if (far < 7 && far > .3 && abs(off) < 1.9) {
         aim = max(-1.05, min(1.05, off));
         dip = max(-.3, min(.35, ((watch.y ?? actor.y) + (watch.tall ?? .9) - actor.y - .85 * scale) / far));
@@ -207,10 +229,16 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
       nudge(bones[HEAD], nod * .6, look * .55, -look * .06);
     }
     nudge(bones[CHEST], 0, lean, 0);
-    nudge(bones[TAIL], 0, -lean * 2.2, 0);
+    const loose = min(1, dt * 60), rate = 1 - exp(-dt * 15), high = max(-.5, min(.5, -rise * .05 - quicken * .010));
+    for (let i = 0; i < 6; i++) {
+      const before = i ? rope[i - 1] : -spin * .10, above = i ? drop[i - 1] : high;
+      rope[i] += (before - rope[i]) * (i ? rate : 1 - exp(-dt * 9)) * loose;
+      drop[i] += (above - drop[i]) * (i ? rate : 1 - exp(-dt * 9)) * loose;
+      if (!still) nudge(bones[TAIL + i], -drop[i] * .45, rope[i] * (.55 + i * .10), 0);
+    }
 
     root.position.set(actor.x, actor.y, actor.z);
-    root.rotation.y = actor.facing;
+    root.rotation.y = heading;
     let slopeX = 0, slopeZ = 0;
     const outside = !indoors && !actor.portrait;
     if (outside) {
@@ -219,9 +247,14 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
       slopeZ = (floorAt(actor.x, actor.z + e) - floorAt(actor.x, actor.z - e)) / (2 * e);
       if (abs(slopeX) > .6 || abs(slopeZ) > .6) slopeX = slopeZ = 0;
     }
-    const s = sin(actor.facing), c = cos(actor.facing), climb = -(slopeX * s + slopeZ * c), side = slopeX * c - slopeZ * s;
+    const s = sin(heading), c = cos(heading), climb = -(slopeX * s + slopeZ * c), side = slopeX * c - slopeZ * s;
     const flat = down ? 1 : 0, settle = dt ? 1 - exp(-dt * 10) : 1;
-    body.rotation.x += (Math.atan(climb) * flat - body.rotation.x) * settle;
+    // it rises a little in front as it sets off and dips as it stops, and swings back once
+    const soft = min(dt, .03);
+    rocking += ((down && !still ? max(-.05, min(.05, quicken * .0022)) : 0) - rock) * 190 * soft - rocking * 15 * soft;
+    rock += rocking * soft;
+    tilt += (Math.atan(climb) * flat - tilt) * settle;
+    body.rotation.x = tilt + rock;
     body.rotation.z += ((Math.atan(side) * flat * .7 - lean * .55) - body.rotation.z) * settle;
     const ground = outside ? floorAt(actor.x, actor.z) : actor.y;
     blob.visible = !actor.portrait && (outside || down);
@@ -245,7 +278,15 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
         u.much.value = light.sun.value;
       }
     }
-    Object.assign(steps, { phase, speed, down, running: gait === 'Run' });
+    steps.fell.length = 0;
+    if (long && down && (moving || pivot > .4)) FALLS[moving ? gait : 'Walk'].forEach((at, i) => {
+      // a moment after it touched, when it carries weight
+      if (!paws[i] || Math.floor(phase - at - .03) === Math.floor(before - at - .03)) return;
+      if (!steps.fell.length) root.updateWorldMatrix(true, true);
+      paw.setFromMatrixPosition(paws[i].matrixWorld);
+      steps.fell.push({ x: paw.x - (i < 2 ? sin(heading) * .05 * scale : 0), z: paw.z - (i < 2 ? cos(heading) * .05 * scale : 0) });
+    });
+    Object.assign(steps, { phase, speed, down, heading, running: gait === 'Run' });
     return steps;
   }
   return { root, mesh, pose, light, scale, steps, setLight(next) { for (const k of ['sun', 'lamp', 'above', 'below', 'lampWay']) material.uniforms[k] = next[k]; } };

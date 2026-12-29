@@ -1,8 +1,10 @@
-// On snow the input sets speed directly. Ice retains momentum between steps.
+// On snow she gathers speed in a step or two and stops as fast. Ice retains momentum between steps.
 export function steerOnIce(actor, targetX, targetZ, onIce, dt) {
   if (!onIce) {
-    actor.vx = targetX;
-    actor.vz = targetZ;
+    const stopping = Math.hypot(targetX, targetZ) < .05, blend = 1 - Math.exp(-(stopping ? 15 : 11) * dt);
+    actor.vx += (targetX - actor.vx) * blend;
+    actor.vz += (targetZ - actor.vz) * blend;
+    if (stopping && Math.hypot(actor.vx, actor.vz) < .15) actor.vx = actor.vz = 0;
     actor.skidding = false;
     return;
   }

@@ -1,10 +1,14 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageFirs, snowbanks } from './village.js?v=22';
+import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageBeeches, villageFirs, hollies, snowbanks } from './village.js?v=23';
 import { courses } from './runner-course.js?v=13';
 import { pines } from './forest.js';
 import { noise } from './noise.js';
 import { SUN, clock, bakedMaterial, shadeAt } from './light.js';
-import { geometryOf, loadModel, picture, standing, thinOf } from './models.js';
+import { geometryOf, loadModel, picture, standing, thin } from './models.js';
+import { crownMaterial, leavesFor, makeGrass, whole } from './foliage.js';
+import { levelsOf } from './detail.js';
+import { snowLight } from './imprints.js';
+import { makeBlownThings, windShader, windUniforms } from './wind.js';
 
 const TONE = '#include <tonemapping_fragment>\n#include <colorspace_fragment>';
 const skyLook = `
@@ -91,8 +95,15 @@ async function makeSky(scene) {
   return map;
 }
 
+const stream = `
+      // fine snow that a gust drives over the ground in long threads
+      float stream(vec2 at, sampler2D grain) {
+        vec2 q = vec2(dot(at, WINDWAY) * 0.045 - clock * 0.30, dot(at, vec2(-WINDWAY.y, WINDWAY.x)) * 0.34 + 0.05 * sin(dot(at, WINDWAY) * 0.8 - clock * 1.1));
+        return smoothstep(0.50, 0.74, texture2D(grain, q).r) * smoothstep(0.12, 0.7, gustAt(at));
+      }`;
 async function makeGround(scene, lowPower) {
   const [light, grain] = await Promise.all([picture('snow.jpg', { smooth: lowPower ? 4 : 8 }), picture('grain.jpg', { repeat: true, smooth: lowPower ? 2 : 8 })]);
+  snowLight.value = light;
   const n = lowPower ? 76 : 122, wide = 96.8, geometry = new THREE.PlaneGeometry(wide, wide, n, n).rotateX(-Math.PI / 2), at = geometry.attributes.position;
   const half = wide / n / 2;
   for (let i = 0; i < at.count; i++) {
@@ -111,7 +122,7 @@ async function makeGround(scene, lowPower) {
   geometry.deleteAttribute('uv');
   const ground = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     fog: true, defines: lowPower ? {} : { FINE: 1 },
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), light: { value: light }, grain: { value: grain } },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...windUniforms, light: { value: light }, grain: { value: grain } },
     vertexShader: `
       varying vec3 vW;
       #include <fog_pars_vertex>
@@ -124,6 +135,7 @@ async function makeGround(scene, lowPower) {
     fragmentShader: `
       varying vec3 vW;
       uniform sampler2D light, grain;
+      ${windShader}${stream}
       #include <fog_pars_fragment>
       void main() {
         vec3 c = texture2D(light, vW.xz / ${wide.toFixed(1)} + 0.5).rgb;
@@ -136,6 +148,7 @@ async function makeGround(scene, lowPower) {
           g += (texture2D(grain, q.yx * 1.27 + 0.3).r - 0.5) * 0.7 * exp(-far * 0.16);
         #endif
         c *= 1.0 + g * amount;
+        c += (c * 0.35 + vec3(0.17, 0.15, 0.17)) * stream(vW.xz, grain) * exp(-far * 0.03);
         #ifdef FINE
           // single flakes that lie just so and send the sun to the eye
           vec2 cell = floor(vW.xz * 34.0);
@@ -151,10 +164,10 @@ async function makeGround(scene, lowPower) {
       }`
   }));
   scene.add(ground);
-  return light;
+  return { light, grain };
 }
 
-async function makeLake(scene, sky, snowLight) {
+async function makeLake(scene, sky, { light: snowLight, grain }) {
   const map = await picture('ice.jpg', { smooth: 8 }), lake = frozenLake, points = [lake.x, lake.y + .052, lake.z], index = [], sides = 72;
   for (const ring of [.6, 1.02]) for (let i = 0; i < sides; i++) {
     const e = lakeEdge(i * 2 * Math.PI / sides);
@@ -169,7 +182,7 @@ async function makeLake(scene, sky, snowLight) {
   geometry.setIndex(index);
   scene.add(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     fog: true,
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: map }, sky: { value: sky }, light: { value: snowLight } },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: map }, sky: { value: sky }, light: { value: snowLight }, grain: { value: grain }, ...windUniforms },
     vertexShader: `
       varying vec3 vW;
       #include <fog_pars_vertex>
@@ -181,8 +194,9 @@ async function makeLake(scene, sky, snowLight) {
       }`,
     fragmentShader: `
       varying vec3 vW;
-      uniform sampler2D map, light;
+      uniform sampler2D map, light, grain;
       ${skyLook}
+      ${windShader}${stream}
       #include <fog_pars_fragment>
       void main() {
         vec2 at = (vW.xz - vec2(${lake.x.toFixed(2)}, ${lake.z.toFixed(2)})) / 20.0 + 0.5;
@@ -197,6 +211,7 @@ async function makeLake(scene, sky, snowLight) {
         float edge = 0.10 + 0.90 * pow(1.0 - max(0.0, -look.y), 4.0);
         vec3 c = mix(ice * falls * 1.15 + vec3(0.01, 0.03, 0.06), skyTo(r), edge * (1.0 - 0.72 * frost));
         c += vec3(1.7, 1.0, 0.5) * pow(max(0.0, dot(r, ${`vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)})`})), 160.0) * smoothstep(0.5, 1.1, falls.r) * 1.4;
+        c = mix(c, falls * 0.95 + 0.08, 0.62 * stream(vW.xz, grain) * exp(-length(vW - cameraPosition) * 0.03));
         gl_FragColor = vec4(c, 1.0);
         #include <fog_fragment>
         ${TONE}
@@ -205,102 +220,81 @@ async function makeLake(scene, sky, snowLight) {
   scene.add(await standing('shore', bakedMaterial()));
 }
 
-/** The firs of the village. Far away a tree is a simple one; near, it has every bough. */
-async function plantFirs(scene, lowPower) {
-  const material = bakedMaterial({ sway: true }), [far, tree, ...near] = await Promise.all(['pine', 'christmas_tree', 'fir_1', 'fir_2', 'fir_3'].map(loadModel));
-  const firs = villageFirs.map((fir, i) => {
-    const root = new THREE.Group(), size = i ? fir.height / 8 : 1;
-    root.position.set(fir.x, floorAt(fir.x, fir.z), fir.z);
-    root.scale.set(size, size, size);
-    const close = new THREE.Mesh(geometryOf((i ? near[i % 3] : tree).parts[0]), material);
-    root.add(close);
-    let simple = null;
-    if (i || lowPower) {
-      simple = new THREE.Mesh(i ? geometryOf(far.parts[0]) : thinOf(tree.parts[0], .2), material);
-      simple.visible = false;
-      root.add(simple);
+/** Evergreens, beeches and hollies. Near, a tree has every needle or leaf; then its boughs; then lighter copies of them; far off, a simple fir. */
+async function plantTrees(scene, lowPower, detail) {
+  const [far, tree, ...rest] = await Promise.all(['pine', 'christmas_tree', 'fir_1', 'fir_2', 'fir_3', 'beech_1', 'beech_2', 'holly'].map(loadModel));
+  const reach = { needles: lowPower ? { x: 8, y: 17 } : { x: 14, y: 40 }, beech: lowPower ? { x: 9, y: 19 } : { x: 15, y: 42 }, holly: lowPower ? { x: 5, y: 12 } : { x: 9, y: 26 } };
+  const list = [
+    ...villageFirs.map((fir, i) => ({ ...fir, kind: 'needles', name: i ? `fir_${i % 3 + 1}` : 'christmas_tree', model: i ? rest[i % 3] : tree, size: i ? fir.height / 8 : 1, much: i ? 1 : 1.6, simple: i > 0 })),
+    ...villageBeeches.map((beech, i) => ({ ...beech, kind: 'beech', name: `beech_${i % 2 + 1}`, model: rest[3 + i % 2], size: beech.height / 8 })),
+    ...hollies.map(holly => ({ ...holly, kind: 'holly', name: 'holly', model: rest[5] }))
+  ];
+  const wholes = new Map();
+  const trees = list.map(({ x, z, kind, name, model, size, much, simple }) => {
+    if (!wholes.has(model)) wholes.set(model, levelsOf(whole(model), kind === 'holly' ? [.07, .15] : kind === 'beech' ? [.05, .10, .2, .4] : [.10, .2, .4]));
+    const root = new THREE.Group(), levels = [...wholes.get(model)];
+    root.position.set(x, floorAt(x, z), z);
+    root.scale.setScalar(size);
+    const crown = new THREE.Mesh(levels[0].geometry, crownMaterial(reach[kind], kind)), leaves = leavesFor(model, name, kind, lowPower, reach[kind], much);
+    crown.userData.watched = true;
+    root.add(crown, leaves.mesh);
+    let plain = null;
+    if (simple) {
+      plain = new THREE.Mesh(geometryOf(far.parts[0]), farMaterial ??= bakedMaterial({ sway: true }));
+      plain.userData.watched = true;
+      plain.visible = false;
+      root.add(plain);
     }
     scene.add(root);
-    return { fir, root, close, simple };
+    // a tablet leaves out the finest copy of the trees that have the most twigs
+    return { x, z, size, root, crown, leaves, plain, levels, least: lowPower && levels.length > 2 && kind !== 'needles' ? 1 : 0, at: 0, bare: lowPower ? 30 : 74 };
   });
-  const limit = lowPower ? 22 : 60;
-  return (camera, burst, time, reduced) => {
-    for (const { fir, root, close, simple } of firs) {
-      if (simple) {
-        const d = Math.hypot(fir.x - camera.position.x, fir.z - camera.position.z), was = close.visible;
-        close.visible = d < (fir === villageFirs[0] ? 13 : limit) + (was ? 1.5 : 0);
-        simple.visible = !close.visible;
+  return (camera, tall, burst, time, reduced) => {
+    const focal = tall / 2 * camera.projectionMatrix.elements[5], pixels = lowPower ? 5 : 3.4;
+    for (const t of trees) {
+      const { x, z, size, root, crown, leaves, plain, levels } = t, away = Math.hypot(x - camera.position.x, z - camera.position.z), cell = Math.max(.5, away - 2) * pixels / focal / size;
+      let level = t.least;
+      while (level + 1 < levels.length && levels[level + 1].cell < cell * (level + 1 <= t.at ? 1.1 : 1)) level++;
+      if (level !== t.at || crown.geometry !== levels[level].geometry) crown.geometry = levels[t.at = level].geometry;
+      leaves.follow(away);
+      if (plain) {
+        plain.visible = away > t.bare + (plain.visible ? -1.5 : 0);
+        crown.visible = !plain.visible;
       }
-      const age = burst && Math.abs(burst.tree.x - fir.x) + Math.abs(burst.tree.z - fir.z) < .1 ? time - burst.start : 9;
+      const age = burst && Math.abs(burst.tree.x - x) + Math.abs(burst.tree.z - z) < .1 ? time - burst.start : 9;
       const shake = !reduced && age >= 0 && age < 1.8 ? Math.exp(-age * 3) * .045 : 0;
       root.rotation.set(shake * Math.sin(age * 21), 0, shake * Math.cos(age * 24));
     }
   };
 }
+let farMaterial;
 
-async function plantHills(scene) {
+async function plantHills(scene, lowPower, detail) {
   scene.add(await standing('hills', bakedMaterial({ air: .66 })));
   scene.add(await standing('rim', bakedMaterial()));
-  const model = await loadModel('pine'), geometry = geometryOf(model.parts[0]), material = bakedMaterial({ air: .74 }), groups = new Map();
-  for (const pine of pines) {
-    const key = Math.floor((Math.atan2(pine[2], pine[0]) / Math.PI / 2 + .5) * 12);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(pine);
-  }
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), tint = new THREE.Color();
-  for (const group of groups.values()) {
-    const mesh = new THREE.InstancedMesh(geometry, material, group.length);
-    group.forEach(([x, y, z, size, turn], i) => {
-      const slim = .86 + .3 * (turn / 6.3), k = .88 + .24 * noise(x, z);
-      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler(0, turn * .16 - .5, 0)), new THREE.Vector3(size * slim, size, size * slim)));
-      mesh.setColorAt(i, tint.setRGB(k, k, k * 1.04));
-    });
-    mesh.computeBoundingSphere();
-    scene.add(mesh);
-  }
+  const [near, middle, far] = await Promise.all(['fir_2', 'pine', 'pine_far'].map(loadModel)), q = new THREE.Quaternion();
+  const items = pines.map(([x, y, z, size, turn]) => {
+    const slim = .86 + .3 * (turn / 6.3), k = .88 + .24 * noise(x, z);
+    return { x, y: y + size * 4, z, size, color: new THREE.Color().setRGB(k, k, k * 1.04),
+      matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler(0, turn * .16 - .5, 0)), new THREE.Vector3(size * slim, size, size * slim)) };
+  });
+  detail.crowd(scene, items, [{ geometry: thin(whole(near), .13) }, { geometry: geometryOf(middle.parts[0]), from: lowPower ? 11 : 24 }, { geometry: geometryOf(far.parts[0]), from: lowPower ? 38 : 70 }],
+    bakedMaterial({ air: .74, sway: true }), { r: 5 });
 }
 
-/** Dry grass through the snow, and stones in the garden. What stands in the shade is given the colour of the shade. */
-async function plantSmall(scene, lowPower) {
-  const [grass, ...rocks] = await Promise.all(['grass', 'rock_1', 'rock_2'].map(loadModel)), m = new THREE.Matrix4(), q = new THREE.Quaternion(), tint = new THREE.Color(), here = {};
-  const field = (part, material, list) => {
-    const cells = new Map();
-    for (const item of list) {
-      const key = Math.floor(item.x / 24) + '/' + Math.floor(item.z / 24);
-      if (!cells.has(key)) cells.set(key, []);
-      cells.get(key).push(item);
-    }
-    for (const cell of cells.values()) {
-      const mesh = new THREE.InstancedMesh(geometryOf(part), material, cell.length);
-      cell.forEach(({ x, z, down = 0, turn, size, tall = 1 }, i) => {
-        mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, floorAt(x, z) - down, z), q.setFromEuler(new THREE.Euler(0, turn, 0)), new THREE.Vector3(size, size * tall, size)));
-        const { sun, lamp } = shadeAt(x, z, here);
-        mesh.setColorAt(i, tint.setRGB(.44 + .56 * sun + .5 * lamp, .54 + .46 * sun + .25 * lamp, .82 + .18 * sun));
-      });
-      mesh.computeBoundingSphere();
-      scene.add(mesh);
-    }
-  };
-  const free = (x, z, gap) => !isLakeIce(x, z) && Math.hypot(x - frozenLake.x, z - frozenLake.z) > 9.4 &&
-    !cottages.some(c => Math.abs(x - c.x) < c.w / 2 + gap && Math.abs(z - c.z) < c.d / 2 + gap) && !snowbanks.some(b => Math.hypot(x - b.x, z - b.z) < 2.4);
-  const blades = [];
-  for (let i = 0; i < (lowPower ? 900 : 1800); i++) {
-    const x = (noise(i, 31.24) - .5) * 88, z = (noise(i, 53.92) - .5) * 86, path = pathDistance(x, z), thick = noise(x * .14 + 7, z * .14);
-    if (path < 1.75 || thick < .55 || nearChasePath(x, z, 1.55) || !free(x, z, 1.0)) continue;
-    blades.push({ x, z, down: .06, turn: i * 2.4, size: .45 + noise(i, 76) * .65, tall: .8 + noise(i, 12) * .5 });
-  }
-  const twoSided = bakedMaterial({ sway: false });
-  twoSided.side = THREE.DoubleSide;
-  field(grass.parts[0], twoSided, blades);
-  const stones = [[], []];
+/** Stones in the garden. What stands in the shade is given the colour of the shade. */
+async function plantStones(scene, lowPower, detail) {
+  const rocks = await Promise.all(['rock_1', 'rock_2'].map(loadModel)), q = new THREE.Quaternion(), here = {}, stones = [[], []];
   for (let i = 0; i < 134; i++) {
     const ring = i / 133 * Math.PI * 4, radius = 5 + noise(i, 31) * 13, x = Math.cos(ring) * radius, z = -25 + Math.sin(ring) * radius * .53;
-    if (nearChasePath(x, z, 1.68) || !free(x, z, .6)) continue;
+    if (nearChasePath(x, z, 1.68) || isLakeIce(x, z) || cottages.some(c => Math.abs(x - c.x) < c.w / 2 + .6 && Math.abs(z - c.z) < c.d / 2 + .6) || snowbanks.some(b => Math.hypot(x - b.x, z - b.z) < 2.4)) continue;
     if (lowPower && i % 2) continue;
-    stones[i % 2 && !lowPower ? 1 : i >> 1 & 1].push({ x, z, down: .04, turn: noise(i, 3) * 1.4 - .7, size: (pathDistance(x, z) > 1.4 ? .30 : .10) + noise(i, 42) * .20 });
+    const size = (pathDistance(x, z) > 1.4 ? .30 : .10) + noise(i, 42) * .20, y = floorAt(x, z) - .04, { sun, lamp } = shadeAt(x, z, here);
+    stones[i % 2 && !lowPower ? 1 : i >> 1 & 1].push({ x, y, z, size, color: new THREE.Color().setRGB(.44 + .56 * sun + .5 * lamp, .54 + .46 * sun + .25 * lamp, .82 + .18 * sun),
+      matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler(0, noise(i, 3) * 1.4 - .7, 0)), new THREE.Vector3(size, size, size)) });
   }
-  const rockMaterial = bakedMaterial();
-  stones.forEach((list, k) => list.length && field(rocks[k].parts[0], rockMaterial, list));
+  const material = bakedMaterial();
+  stones.forEach((list, k) => list.length && detail.crowd(scene, list, levelsOf(geometryOf(rocks[k].parts[0]), [.12, .26, .5]), material, { r: 2 }));
 }
 
 let dot;
@@ -354,15 +348,17 @@ export function makeSnowfall(scene, lowPower) {
   for (let i = 0; i < count; i++) seeds.set([(i * .61803) % 1, (i * .75488) % 1, (i * .56984) % 1], i * 3);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
-  const time = { value: 0 }, tall = { value: 700 };
+  const time = { value: 0 }, tall = { value: 700 }, blown = { value: new THREE.Vector2() };
   const flakes = new THREE.Points(geometry, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { time, tall, map: { value: softDot() } },
+    transparent: true, depthWrite: false, uniforms: { time, tall, blown, map: { value: softDot() } },
     vertexShader: `
       uniform float time, tall;
+      uniform vec2 blown;
       varying float power;
       void main() {
         vec3 box = vec3(30.0, 15.0, 30.0), kind = fract(position * 37.0);
         vec3 p = position * box + vec3(time * (0.35 + 0.3 * kind.x), -time * (0.55 + 0.5 * kind.y), time * 0.22);
+        p.xz += blown * (0.75 + 0.5 * kind.z);
         p.x += 0.35 * sin(time * (0.7 + kind.z) + kind.x * 40.0);
         p.z += 0.35 * cos(time * (0.6 + kind.x) + kind.z * 40.0);
         p = mod(p - cameraPosition, box) - box * 0.5;
@@ -380,7 +376,7 @@ export function makeSnowfall(scene, lowPower) {
   flakes.frustumCulled = false;
   flakes.renderOrder = 6;
   scene.add(flakes);
-  return { flakes, time, tall };
+  return { flakes, time, tall, blown };
 }
 
 /** Little clouds: breath, kicked snow, smoke, snow out of the trees. */
@@ -435,48 +431,11 @@ export function makePuffs(scene, count = 150) {
   };
 }
 
-/** Where cats have walked there are prints, until many newer ones have been made. */
-export function makePrints(scene, count = 220) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  const pad = (x, y, rx, ry) => {
-    ctx.fillStyle = 'rgba(255,240,230,.50)';
-    ctx.beginPath(); ctx.ellipse(x - 1.5, y - 1.2, rx + 2.2, ry + 2.2, 0, 0, 7); ctx.fill();
-  };
-  const hole = (x, y, rx, ry) => {
-    ctx.fillStyle = 'rgba(38,52,104,.80)';
-    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill();
-  };
-  const all = [[32, 40, 12, 10], [15, 27, 5, 6.5], [26, 17, 5, 7], [39, 17, 5, 7], [50, 27, 5, 6.5]];
-  all.forEach(p => pad(...p));
-  all.forEach(p => hole(...p));
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3 }), count);
-  mesh.frustumCulled = false;
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3(), p = new THREE.Vector3(), s = new THREE.Vector3();
-  for (let i = 0; i < count; i++) mesh.setMatrixAt(i, m.makeScale(0, 0, 0));
-  scene.add(mesh);
-  let next = 0;
-  return (x, z, facing, size) => {
-    const e = .2, y = floorAt(x, z);
-    n.set(floorAt(x - e, z) - floorAt(x + e, z), 2 * e, floorAt(x, z - e) - floorAt(x, z + e)).normalize();
-    tilt.setFromUnitVectors(up, n);
-    q.setFromAxisAngle(up, facing).premultiply(tilt);
-    mesh.setMatrixAt(next, m.compose(p.set(x, y + .018, z), q, s.set(size, 1, size)));
-    next = (next + 1) % count;
-    mesh.instanceMatrix.needsUpdate = true;
-  };
-}
-
-export async function makeLandscape(scene, lowPower) {
+export async function makeLandscape(scene, lowPower, detail) {
   const [sky, light] = await Promise.all([makeSky(scene), makeGround(scene, lowPower)]);
-  const [firs] = await Promise.all([plantFirs(scene, lowPower), makeLake(scene, sky, light), plantHills(scene), plantSmall(scene, lowPower)]);
-  const post = await loadModel('lantern'), posts = new THREE.InstancedMesh(geometryOf(post.parts[0]), bakedMaterial(), lampPosts.length), m = new THREE.Matrix4();
-  lampPosts.forEach(([x, z], i) => posts.setMatrixAt(i, m.makeTranslation(x, floorAt(x, z), z)));
-  posts.frustumCulled = false;
-  scene.add(posts);
-  return { firs };
+  const [trees] = await Promise.all([plantTrees(scene, lowPower, detail), makeLake(scene, sky, light), plantHills(scene, lowPower, detail), plantStones(scene, lowPower, detail)]);
+  const post = await loadModel('lantern');
+  detail.crowd(scene, lampPosts.map(([x, z]) => ({ x, y: floorAt(x, z), z, size: 1, matrix: new THREE.Matrix4().makeTranslation(x, floorAt(x, z), z) })), levelsOf(geometryOf(post.parts[0])), bakedMaterial(), { r: 2.6 });
+  const grass = makeGrass(scene, lowPower, (x, z) => nearChasePath(x, z, 1.55)), blown = makeBlownThings(scene, lowPower, softDot());
+  return { trees, grass, blown };
 }

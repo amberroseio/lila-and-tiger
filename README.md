@@ -5,7 +5,7 @@ A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shre
 [Play on GitHub Pages](https://amberroseio.github.io/lila-and-tiger/)
 
 - **Walk** with W, A, S, D. Hold Shift to run.
-- **Look** by dragging the scene or pressing Left and Right. On a desktop, click the scene for mouse-look and press Esc to release it.
+- **Look** by moving the mouse, dragging the scene, or pressing Left and Right. The game holds the mouse from the start so you can look all the way round; press Esc to release it and click the scene to hold it again. While it is held, a click does what the on-screen button offers.
 - **Interact** with E or tap the on-screen action. Get close to Tiger to nudge him away from trouble.
 - **See a cat up close** by tapping Lila or Tiger. Press F or select **Cat faces** to see both.
 - **During a chase**, press Left or Right when a turn comes up and Space to jump. On touchscreens, swipe or tap the arrow and Jump buttons. The chase menu lets you exit or skip.
@@ -18,7 +18,9 @@ Run locally with `python3 -m http.server 8000 --bind 127.0.0.1` and open [localh
 
 ## The pictures
 
-There are no shadow maps and no lights to work out while you play. A set of Node scripts in `art/` models the cats, cottages, trees and snow, works out the evening sun, the lamps and the soft shade once, and writes the result to `assets/`. The game then only draws it, which is what keeps it smooth on a tablet without WebGPU. Tablets also get lighter copies of far things, made as the game loads.
+There are no shadow maps and no lights to work out while you play. A set of Node scripts in `art/` models the cats, cottages, trees and snow, works out the evening sun, the lamps and the soft shade once, and writes the result to `assets/`. The game then only draws it, which is what keeps it smooth on a tablet without WebGPU. Every model has lighter copies, made as the game loads; `detail.js` picks one by its size on the screen.
+
+Needles, leaves and grass (`foliage.js`) grow near the camera and thin out with distance. One wind (`wind.js`) moves them all, along with loose leaves, drifting snow and chimney smoke; it stops when the system asks for reduced motion. Footprints (`imprints.js`) are normal and depth maps that light the snow again, so they read as dents.
 
 The scripts need Node 22 or later and nothing else. Run the ones whose models you changed:
 

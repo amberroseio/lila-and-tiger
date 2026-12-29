@@ -71,8 +71,8 @@ export function clips(rig) {
     return { name, seconds, turns, moves };
   };
   const walk = (f) => [.25, .75, 0, .5].map((c, i) => step(f, c, { duty: .64, T: .36, lift: i < 2 ? .060 : .045, mid: i < 2 ? -.01 : -.02, hind: i > 1 }));
-  const trot = (f) => [.5, 0, .02, .52].map((c, i) => step(f, c, { duty: .40, T: .46, lift: i < 2 ? .095 : .080, mid: i < 2 ? -.03 : -.03, hind: i > 1 }));
-  const gallop = (f) => [.60, .49, .06, 0].map((c, i) => step(f, c, { duty: .23, T: .52, lift: i < 2 ? .15 : .13, mid: i < 2 ? -.05 : -.10, hind: i > 1, fold: 1.1 }));
+  const trot = (f) => [.5, 0, .02, .52].map((c, i) => step(f, c, { duty: .38, T: .56, lift: i < 2 ? .100 : .085, mid: i < 2 ? -.03 : -.03, hind: i > 1 }));
+  const gallop = (f) => [.60, .49, .06, 0].map((c, i) => step(f, c, { duty: .22, T: .60, lift: i < 2 ? .15 : .13, mid: i < 2 ? -.05 : -.10, hind: i > 1, fold: 1.1 }));
   const sitting = { y: -.30, z: -.05, pitch: .62, loin: .05, chest: .0, neck: .16, blades: [[-.08, 0], [-.08, 0]], tail: [[-.10, .30], [0, .45], [-.05, .50], [-.28, .50], [-.31, .45], [-.60, .30]], paws: [{ z: .10 }, { z: .10 }, { z: -.205, x: -.02 }, { z: -.205, x: .02 }] };
   const curl = [.25, .10, -.10, -.35, -.45, -.40];
   return [
