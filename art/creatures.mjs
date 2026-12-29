@@ -35,7 +35,7 @@ const MOUSE = { ...CAT, grow: 1.0, body: [[0, .42, -.16, .20, .20, .28, -.05, 1]
 const FACES = png(path.join(import.meta.dirname, 'faces.png'));
 const EYES = { lila: [269, 291, 85, 390], tiger: [777, 301, 77, 396], mango: [1280, 297, 78, 386], lilly: [265, 803, 76, 899], snowdrop: [770, 792, 87, 889], scrappy: [1281, 808, 76, 898] };
 const ALL = {
-  lila: { ...CAT, fine: 0.0225, blades: 3400, small: 1, coat: 0x15151b, under: 0xf4efe8, tuxedo: true, hat: true, ears: [0x1c1a20, 0x9a6f72] },
+  lila: { ...CAT, ear: { ...CAT.ear, at: [.130, .985, -.470], high: .180 }, fine: 0.0225, blades: 3900, small: 1, coat: 0x15151b, under: 0xf4efe8, tuxedo: true, hat: true, ears: [0x1c1a20, 0x9a6f72] },
   tiger: { ...KITTEN, fine: 0.026, blades: 2200, small: 1, coat: 0x7d654d, dark: 0x2a201a, under: 0xd9c5a6, ears: [0x5d4733, 0xb98d7c] },
   mango: { ...KITTEN, coat: 0xd08442, dark: 0x9c4b1d, under: 0xf3d9b4, ears: [0xc27a3c, 0xdda592] },
   lilly: { ...KITTEN, coat: 0x8b8580, dark: 0x3e3b3b, under: 0xd8cfc4, ears: [0x67605b, 0xb7948a] },
@@ -242,32 +242,36 @@ function make(name) {
     const first = [], e = 0.004; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const u = i / nu, v = j / nv, a = fn(min(u + e, 1), v), b = fn(max(u - e, 0), v), c = fn(u, min(v + e, 1)), d = fn(u, max(v - e, 0)); first.push(put(fn(u, v), mul(unit(cross(sub(a, b), sub(c, d))), flip ? -1 : 1), uv(u, v), bind)); }
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = first[j * (nu + 1) + i], b = a + 1, c = a + nu + 1, d = c + 1; out.idx.push(...(flip ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); }
   };
+  const edges = [];
   for (const s of [-1, 1]) {
-    const E = k.ear, width = (v) => E.wide * (k.mouse ? sqrt(max(0, 1 - (v * 1.9 - 0.9) ** 2)) * 0.9 + 0.1 * (1 - v) : (1 - v ** 1.5) * (1 - 0.08 * v) + 0.004);
+    const E = k.ear, width = (v) => E.wide * (k.mouse ? sqrt(max(0, 1 - (v * 1.9 - 0.9) ** 2)) * 0.9 + 0.1 * (1 - v) : (1 - v ** 2.1) ** 0.86 * (1 - 0.22 * v) * mix(0.70, 1, ease(0, 0.28, v)) + 0.003);
     const ear = (thick) => (u, v) => { const a = (u * 2 - 1), w = width(v), x = a * w, y = v * E.high, z = E.cup * w * (a * a - 0.8) * (1 - v * 0.5) * -1 + thick * (1 - abs(a) ** 4) * (1 - v * 0.6); const q = [E.at[0] + x * 0.94 + y * E.lean, E.at[1] - 0.045 + y + x * -0.32, E.at[2] - x * 0.42 + z + y * E.back]; return [q[0] * s, q[1], q[2]]; };
-    const mine = [[s < 0 ? 11 : 12], [1]]; sheet(ear(0.014), 8, 8, back, mine, s > 0); sheet(ear(-0.004), 8, 8, inner, mine, s < 0);
+    const mine = [[s < 0 ? 11 : 12], [1]]; sheet(ear(0.022), 12, 10, back, mine, s < 0); sheet(ear(-0.004), 12, 10, inner, mine, s > 0);
+    // short fur along the edge and over the back, so that the outline is soft
+    if (!k.mouse) edges.push(() => { const f = ear(0.010); for (let i = 0; i < 90; i++) { const u = i < 60 ? (i % 2 ? 0.015 : 0.985) : chance.of(0.1, 0.9), v = i < 60 ? 0.04 + 0.93 * i / 60 : chance.of(0.02, 0.8), p = f(u, v), up = unit(sub(f(u, min(v + 0.05, 1)), p)), out = unit(sub(p, f(0.5, v))), way = unit(add(up, mul(out, i < 60 ? 0.55 : 0.1))); blade(p, i < 60 ? [0, 0, -1] : [0, 0.2, 1], way, chance.of(0.016, 0.030), 0.0075, back(chance(), chance()), mine, 0.1); } });
     if (!k.mouse) { const lid = (u, v) => { const x = s * (.092 + (u - .5) * .104), y = .893 + (v - .5) * .088; let z = -.80; while (z < -.40 && m.field(x, y, z) > .003) z += .0015; return [x, y, z - .006 + .065 + .012 * (2 * hypot(u - .5, v - .5)) ** 4]; }; sheet(lid, 8, 8, back, [[13], [1]], s > 0); }
   }
   const blade = (p, n, way, long, wide, uv, bind, droop = 0.25) => {
     const side = unit(cross(way, n)), q = add(add(p, mul(way, long)), mul(n, -droop * long * 0.4)), a = put(add(p, mul(side, wide / 2)), n, uv, bind), b = put(add(p, mul(side, -wide / 2)), n, uv, bind), c = put(q, unit(add(n, mul(way, 0.3))), uv, bind); out.idx.push(a, b, c);
   };
-  for (const s of [-1, 1]) for (let i = 0; i < 16 && !k.mouse; i++) { const E = k.ear; if (E.high < 0) break; const f = i / 15, p = [(E.at[0] - 0.045 + f * 0.05) * s, E.at[1] + 0.005 + chance.of(0, 0.05), E.at[2] - 0.035 + f * 0.01]; blade(p, [0, 0, -1], unit([s * chance.of(0.0, 0.7), 1, -0.25]), chance.of(0.05, 0.10), 0.006, tuftc(chance(), chance()), [[s < 0 ? 11 : 12], [1]]); }
+  for (const f of edges) f();
+  for (const s of [-1, 1]) for (let i = 0; i < 16 && !k.mouse; i++) { const E = k.ear; if (E.high < 0) break; const f = i / 15, p = [(E.at[0] - 0.045 + f * 0.05) * s, E.at[1] + 0.005 + chance.of(0, 0.05), E.at[2] - 0.035 + f * 0.01]; blade(p, [0, 0, -1], unit([s * chance.of(0.0, 0.7), 1, -0.25]), chance.of(0.035, 0.070), 0.0036, tuftc(chance(), chance()), [[s < 0 ? 11 : 12], [1]]); }
   if (!k.saddle) for (const s of [-1, 1]) for (let i = 0; i < 9; i++) {
     const root = [s * (0.052 + i % 3 * 0.012), 0.806 - floor(i / 3) * 0.014, -0.700 + i % 3 * 0.012]; if (k.mouse) { root[1] -= 0.18; root[2] -= 0.02; }
     let p = root; const way = unit([s, 0.10 * (1 - i / 4), 0.18 + noise(i * 3.1) * 0.25]); for (let q = 0; q < 3; q++) { const w = unit(add(way, [0, 0.10 - q * 0.13, q * 0.08])), l = 0.062 + noise(i, 5) * 0.022; const e = add(p, mul(w, l)), t = 0.0021 * (1 - q * 0.3), a = put(add(p, [0, t, 0]), [0, 0, -1], white(0.5, 0.5), HEAD), b = put(add(p, [0, -t, 0]), [0, 0, -1], white(0.5, 0.5), HEAD), c = put(e, [0, 0, -1], white(0.5, 0.5), HEAD); out.idx.push(a, b, c); p = e; }
   }
   if (k.hat) {
     // a woollen hat that falls over to one side, with folds; its rim and bobble are fluffy
-    const line = [[0, 0.985, -0.43, 0.150], [0.004, 1.05, -0.425, 0.142], [0.022, 1.13, -0.405, 0.116], [0.066, 1.20, -0.375, 0.086], [0.135, 1.225, -0.34, 0.060], [0.195, 1.185, -0.31, 0.040], [0.218, 1.12, -0.30, 0.024]];
+    const line = [[0, 1.008, -0.472, 0.124], [0.004, 1.07, -0.460, 0.120], [0.022, 1.15, -0.430, 0.104], [0.066, 1.215, -0.390, 0.086], [0.135, 1.235, -0.34, 0.060], [0.195, 1.185, -0.31, 0.040], [0.218, 1.12, -0.30, 0.024]];
     const spot = (v) => { const f = clamp(v) * (line.length - 1), i = min(floor(f), line.length - 2), t = f - i, a = line[max(i - 1, 0)], b = line[i], c = line[i + 1], d = line[min(i + 2, line.length - 1)]; return b.map((_, q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3)); };
     const round_ = (fat, wave) => (u, v) => { const p = spot(v), q = spot(min(v + 0.02, 1)), o = spot(max(v - 0.02, 0)), w = unit(sub(q.slice(0, 3), o.slice(0, 3))), a = unit(cross(w, [0, 0, 1])), b = cross(w, a), r = p[3] * fat * (1 + wave * sin(v * 26 + sin(u * tau) * 1.4) * v), t = u * tau; return add(p.slice(0, 3), add(mul(a, cos(t) * r), mul(b, sin(t) * r * 0.96))); };
-    sheet(round_(1, 0.10), 16, 18, red, HEAD, false);
-    const rim = (u, v) => { const t = u * tau, r = 0.153 + 0.030 * cos(v * tau), y = 0.990 + 0.034 * sin(v * tau) + 0.012 * cos(t); return [cos(t) * r, y, -0.432 + sin(t) * r * 0.98]; };
-    sheet(rim, 20, 6, wool, HEAD, true);
+    sheet(round_(1, 0.10), 22, 22, red, HEAD, false);
+    const rim = (u, v) => { const t = u * tau, r = 0.128 + 0.029 * cos(v * tau), y = 1.012 + 0.032 * sin(v * tau) + 0.010 * cos(t) + 0.004 * sin(t * 9); return [cos(t) * r, y + 0.016 * sin(t), -0.474 + sin(t) * r * 1.04]; };
+    sheet(rim, 30, 8, wool, HEAD, true);
     const bob = [0.224, 1.085, -0.30], ball_ = (u, v) => { const a = u * tau, b = mix(0.05, PI - 0.05, v); return add(bob, [cos(a) * sin(b) * 0.046, cos(b) * 0.046, sin(a) * sin(b) * 0.046]); };
     sheet(ball_, 12, 8, wool, HEAD, false);
-    for (let i = 0; i < 420; i++) { const u = chance(), v = chance(), t = u * tau, q = v * tau, n = [cos(t) * cos(q), sin(q), sin(t) * cos(q)]; blade(rim(u, v), n, unit(add(n, [chance.of(-.6, .6), chance.of(-.6, .4), chance.of(-.6, .6)])), chance.of(0.014, 0.028), 0.009, wool(chance(), chance()), HEAD); }
-    for (let i = 0; i < 150; i++) { const n = unit([chance.of(-1, 1), chance.of(-1, 1), chance.of(-1, 1)]); blade(add(bob, mul(n, 0.040)), n, unit(add(n, [chance.of(-.4, .4), chance.of(-.4, .4), chance.of(-.4, .4)])), chance.of(0.018, 0.034), 0.010, wool(chance(), chance()), HEAD); }
+    for (let i = 0; i < 900; i++) { const u = chance(), v = chance(), t = u * tau, q = v * tau, n = [cos(t) * cos(q), sin(q), sin(t) * cos(q)]; blade(rim(u, v), n, unit(add(n, [chance.of(-.6, .6), chance.of(-.6, .4), chance.of(-.6, .6)])), chance.of(0.007, 0.015), 0.0055, wool(chance(), chance()), HEAD); }
+    for (let i = 0; i < 300; i++) { const n = unit([chance.of(-1, 1), chance.of(-1, 1), chance.of(-1, 1)]); blade(add(bob, mul(n, 0.040)), n, unit(add(n, [chance.of(-.4, .4), chance.of(-.4, .4), chance.of(-.4, .4)])), chance.of(0.009, 0.018), 0.006, wool(chance(), chance()), HEAD); }
   }
   // fur that stands off the outline
   const area = m.tris.map((t) => hypot(...cross(sub(m.pos[t[1]], m.pos[t[0]]), sub(m.pos[t[2]], m.pos[t[0]])))), sums = []; area.reduce((s, a, i) => sums[i] = s + a, 0);
@@ -279,9 +283,9 @@ function make(name) {
     let long = bone === 3 ? 0.022 : isLeg(bone) ? 0.024 : isTail(bone) ? 0.050 : 0.036;
     if ((bone === 1 || bone === 2) && p[2] < -0.36 && p[1] < 0.80) long = 0.062;
     if (bone === 3) { const face = ease(-0.54, -0.62, p[2]); if (face > 0.4) continue; if (p[1] < 0.88 && abs(p[0]) > 0.12) long = 0.040; }
-    if (p[1] < 0.05) continue;
+    if (p[1] < 0.05 || k.hat && bone === 3 && p[1] > 0.95) continue;
     const w = flow(p, bone), way = unit(add(add(sub(w, mul(n, dot(w, n))), mul(n, chance.of(0.12, 0.42))), [chance.of(-.22, .22), chance.of(-.22, .22), chance.of(-.22, .22)]));
-    blade(p, n, way, long * chance.of(0.7, 1.35), long * (k.fine ? 0.24 : 0.34), seat(home.get(lo), p), b); made++;
+    blade(p, n, way, long * chance.of(0.7, 1.35), long * (long > 0.05 ? 0.11 : k.fine ? 0.17 : 0.26), seat(home.get(lo), p), b); made++;
   }
   // a kitten's head is larger
   if (k.grow !== 1 && k.grow) out.pos.forEach((p, i) => { let w = 0; for (let q = 0; q < 4; q++) if ([3, 11, 12, 13].includes(out.joints[i * 4 + q])) w += out.weights[i * 4 + q]; const c = BONE_HEAD(k), s = mix(1, k.grow, ease(0.2, 1, w)); out.pos[i] = add(c, mul(sub(p, c), s)); });

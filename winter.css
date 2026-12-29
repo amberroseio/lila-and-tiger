@@ -83,7 +83,7 @@ dialog,.toast{background:#182631f2}
 .runner-cue span{margin-top:5px;color:#edf8fa;font:640 clamp(12px,1.6vw,16px)/1.2 var(--sans)}
 .touch-layout .runner-cue{top:max(86px,25%)}
 .runner-active [data-move="ShiftLeft"]{display:none}
-.edge-arrow{position:absolute;z-index:1;width:38px;height:46px;background:#ffd585;
+.edge-arrow{position:absolute;z-index:0;width:38px;height:46px;background:#ffd585;
   clip-path:polygon(50% 0,100% 74%,63% 64%,63% 100%,37% 100%,37% 64%,0 74%);pointer-events:none}
 .action{min-height:50px;padding:8px 17px;border-radius:12px}
 .action span{font-size:clamp(14px,2vw,18px)}
@@ -196,6 +196,36 @@ dialog,.toast{background:#182631f2}
 .item-highlight{position:absolute;z-index:1;transform:translate(-50%,-58%);border:1px solid #fff0c8;border-radius:12px;padding:4px 9px;background:#352b23ec;color:#ffedbe;font:750 12px/1.2 var(--sans);pointer-events:none;white-space:nowrap}
 .portrait-mode .item-highlight{display:none!important}
 .grooming-active :is(.compass,.route-hint,.waypoint,.edge-arrow,.touch-controls,.mini){visibility:hidden}
+.tiger-stats{position:absolute;top:13px;right:13px;z-index:1;display:grid;justify-items:end;gap:4px;padding:7px 10px;
+  border:1px solid #cedadb75;border-radius:11px;background:#172632ed;color:#fff4dc;font:700 12px/1.1 var(--sans);pointer-events:none}
+#tiger-hearts{color:#ffc2c7;letter-spacing:.09em;font-size:clamp(15px,2.5vw,21px);white-space:nowrap}
+.mischief-score b{color:#f9d094;margin-inline-start:4px}
+.runner-active .tiger-stats{top:65px}
+:is(.portrait-mode,.grooming-active) .tiger-stats{display:none!important}
+.route-hint,.touch-layout .route-hint{max-width:min(320px,calc(100% - 133px));align-items:flex-start}
+.route-hint i{margin-top:11px}
+.route-hint .mission-caption{display:block;color:#bdcfd7;font:700 10px/1.2 var(--sans);margin-bottom:4px}
+.route-hint #goal-progress-label{display:block;margin-top:9px;color:#fff2d1;font:650 11px/1.25 var(--sans)}
+.route-hint #goal-progress{accent-color:#f6d18c;margin-top:4px}
+.house-banner{position:absolute;top:22%;left:50%;z-index:3;transform:translateX(-50%);border:1px solid #f2d9ad;
+  border-radius:11px;background:#263744f2;color:#ffefcf;max-width:calc(100% - 28px);padding:9px 17px;font:750 clamp(17px,3vw,29px)/1.15 var(--sans);text-align:center;pointer-events:none}
+:is(.portrait-mode,.grooming-active) .house-banner{display:none!important}
+.toast.mission-complete,.touch-layout .toast.mission-complete{z-index:4;left:50%;top:33%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 34px);
+  text-align:center;background:#2c233df5;border:1px solid #f6d79b;border-radius:13px;box-shadow:0 0 26px #efc57651}
+.mission-sparkles{position:absolute;z-index:3;left:50%;top:43%;pointer-events:none}
+.mission-sparkles i{position:absolute;opacity:0;color:#ffe5ae;font:700 23px Georgia,serif;text-shadow:0 0 10px #efce8b;animation:mission-star .94s var(--delay) ease-out 1}
+@keyframes mission-star{0%{opacity:0;transform:rotate(var(--angle)) translateY(-14px) scale(.6)}18%{opacity:1}100%{opacity:0;transform:rotate(var(--angle)) translateY(-115px) scale(.45)}}
+@media(prefers-reduced-motion:reduce){.mission-sparkles{display:none}}
+#tiger-mischief-meter{width:78px;height:6px;accent-color:#f3af81}
+.dig-progress{position:absolute;z-index:2;bottom:86px;left:50%;transform:translateX(-50%);width:min(260px,75vw);
+  border:1px solid #e7edf2;border-radius:11px;padding:8px 12px;background:#213746f5;color:#fff4dd;box-shadow:0 3px 14px #10222c66;pointer-events:none}
+.dig-progress div{display:flex;justify-content:space-between;gap:8px;white-space:nowrap;font:650 14px/1.2 var(--sans)}
+.dig-progress progress{display:block;width:100%;height:10px;margin-top:6px;accent-color:#f6d08b}
+
+.touch-layout .dig-progress{bottom:calc(100% + 9px)}
+.touch-layout .route-hint:not([hidden]) ~ .toast:not(.mission-complete){top:155px}
+
+.dig-progress:not([hidden]) ~ .action{min-width:106px;justify-content:center}
 
 .mini{
   --mini-size:176px;position:absolute;right:26px;bottom:34px;width:var(--mini-size);height:var(--mini-size);padding:0;
@@ -211,4 +241,9 @@ dialog,.toast{background:#182631f2}
 @media(max-width:660px){.mini{--mini-size:112px;right:16px;bottom:30px}}
 @media(max-height:550px){.mini{--mini-size:124px}}
 /* wide enough for the buttons to fit between the stick and Jump, so that they do not cover Lila */
-@media(min-width:760px){.touch-layout .context-actions{bottom:calc(var(--dock-bottom) + 6px);width:min(480px,calc(100% - var(--stick-size) * 2 - var(--dock-gap) * 2 - 22px))}}
+@media(min-width:760px){.touch-layout .context-actions{bottom:calc(var(--dock-bottom) + 24px);width:min(480px,calc(100% - var(--stick-size) * 2 - var(--dock-gap) * 2 - 22px))}}
+/* small words over bright snow need a dark ground */
+.compass{padding:6px 12px 3px;border-radius:14px;background:#1a2747b8;text-shadow:none}
+.location-label{padding:5px 11px;border-radius:14px;background:#1a2747b8;text-shadow:none}
+.route-hint:not([hidden]) ~ .toast:not(.mission-complete){top:156px}
+.touch-layout .route-hint:not([hidden]) ~ .toast:not(.mission-complete){top:155px}

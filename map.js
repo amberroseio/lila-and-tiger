@@ -1,4 +1,4 @@
-import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge, villageFirs, lampPosts } from './village.js?v=14';
+import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge, villageFirs, lampPosts } from './village.js?v=20';
 import { pines } from './forest.js';
 
 const TAU = Math.PI * 2;
@@ -320,18 +320,19 @@ export function drawMap(canvas, state, active, detailed = false) {
 }
 
 function placeLabels(ctx, labels, width, height, r) {
-  const used = [];
+  // names keep off the pictures
+  const used = labels.map(({ x, y }) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 })), h = 21;
   labels.sort((a, b) => b.priority - a.priority);
   ctx.font = '650 14px system-ui';
   for (const { text, x, y, priority } of labels) {
-    const w = ctx.measureText(text).width + 14, h = 21, gap = r + 5;
+    const w = ctx.measureText(text).width + 14, gap = r + 5;
     const positions = [[x + gap, y - h / 2], [x - w - gap, y - h / 2], [x - w / 2, y + gap], [x - w / 2, y - h - gap]];
     let pos = positions.find(([left, top]) => left >= 4 && top >= 4 && left + w <= width - 5 && top + h <= height - 5 &&
-      used.every(rect => rect.x + rect.w < left || rect.x > left + w || rect.y + h < top || rect.y > top + h));
+      used.every(rect => rect.x + rect.w < left || rect.x > left + w || rect.y + rect.h < top || rect.y > top + h));
     if (!pos && priority > 1) pos = positions[0];
     if (!pos) continue;
     const [px, py] = pos;
-    used.push({ x: px, y: py, w });
+    used.push({ x: px, y: py, w, h });
     ctx.fillStyle = priority === 3 ? '#ffe28af2' : '#1a2747e0';
     ctx.beginPath();
     ctx.roundRect(px, py, w, h, h / 2);

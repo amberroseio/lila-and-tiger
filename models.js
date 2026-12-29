@@ -7,7 +7,11 @@ export function loadModel(name) {
   if (!files.has(name)) files.set(name, fetch(new URL(`./assets/${name}.bin`, import.meta.url)).then(answer => {
     if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
     return answer.arrayBuffer();
-  }).then(readModel));
+  }).then(readModel).catch(error => {
+    // so that "Try again" asks for it again
+    files.delete(name);
+    throw error;
+  }));
   return files.get(name);
 }
 

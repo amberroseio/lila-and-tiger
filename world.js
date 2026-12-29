@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, lampPosts, walkable, villageFirs } from './village.js?v=14';
+import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=20';
 import { courses, sampleSegment } from './runner-course.js?v=13';
 import { AIR, SUN, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
 import { noise } from './noise.js';
@@ -147,6 +147,21 @@ export async function createWorld(host, season = christmas) {
   const snowfall = makeSnowfall(scene, lowPower), puffs = makePuffs(scene), print = makePrints(scene, lowPower ? 140 : 240);
   if (!season.snowfall) snowfall.flakes.visible = false;
   const canopySnow = makeCanopySnow(scene, lowPower);
+  const iceToy = snowball();
+  iceToy.visible = false;
+  scene.add(iceToy);
+  let lastDig = null;
+  /** Snow that flies back between her legs with every stroke. */
+  function digSnow(dig) {
+    if (!dig || dig.start === lastDig) return;
+    lastDig = dig.start;
+    const s = sin(dig.facing), c = cos(dig.facing);
+    for (let i = 0; i < (lowPower ? 12 : 22); i++) {
+      const side = (Math.random() - .5) * .34, back = .6 + Math.random() * 2.4, out = (Math.random() - .5) * 2;
+      puffs.puff(dig.x - s * .56 + c * side, dig.y + .10, dig.z - c * .56 - s * side, { vx: s * back + c * out, vy: 1.7 + Math.random() * 2.6, vz: c * back - s * out, fall: 9,
+        size: .10 + Math.random() * .10, grow: .22, life: .62, alpha: .85, color: [.95, .97, 1] });
+    }
+  }
   const projection = new THREE.Vector3();
   const picking = new THREE.Raycaster();
   const clickPoint = new THREE.Vector2();
@@ -257,6 +272,13 @@ export async function createWorld(host, season = christmas) {
       const upper = upstairs(inside, player.y);
       const stairs = onStairway(inside, player.x, player.z);
       const hide = state.snowHide;
+      const iceChase = state.chase?.point.icePrank ? state.chase.focus : null;
+      iceToy.visible = Boolean(iceChase);
+      if (iceChase) {
+        const dx = iceChase.x - kitten.x, dz = iceChase.z - kitten.z, stretch = Math.min(1, .95 / Math.max(.01, Math.hypot(dx, dz)));
+        iceToy.position.set(kitten.x + dx * stretch, frozenLake.y + .23, kitten.z + dz * stretch);
+        iceToy.rotation.set(iceToy.position.z * 4.5, 0, -iceToy.position.x * 4.5);
+      }
       clock.value = reduced ? 0 : time;
       const flicker = reduced ? 0 : sin(time * 13) * .022 + sin(time * 43) * .012;
       roomMaterial.color.setScalar(1 + flicker);
@@ -264,7 +286,7 @@ export async function createWorld(host, season = christmas) {
       const groomAge = state.groom?.age ?? null;
       for (const [cat, actor] of [[lila, player], [tiger, kitten]]) cat.setLight(cottageAt(actor.x, actor.z) ? inLight : cat.light);
       const strides = [
-        [lila, player, lila.pose(player, time, { reduced, groomAge, indoors: Boolean(inside), watch: state.run ? null : { x: kitten.x, y: kitten.y, z: kitten.z, tall: .55 } }), .13],
+        [lila, player, lila.pose(player, time, { reduced, groomAge, digAge: state.digSnow ? time - state.digSnow.start : null, indoors: Boolean(inside), watch: state.run ? null : { x: kitten.x, y: kitten.y, z: kitten.z, tall: .55 } }), .13],
         [tiger, kitten, tiger.pose(kitten, time + .6, { reduced, groomAge, indoors: Boolean(cottageAt(kitten.x, kitten.z)), watch: { x: player.x, y: player.y, z: player.z, tall: .95 } }), .085]
       ];
       girl.root.visible = visibleRooms.has(marleyHouse);
@@ -364,6 +386,7 @@ export async function createWorld(host, season = christmas) {
       snowfall.time.value += reduced ? 0 : dt;
       snowfall.flakes.visible = season.snowfall && !inside;
       canopySnow(state.treeSnow, time, reduced);
+      digSnow(state.digSnow);
       firs(camera, state.treeSnow, time, reduced);
       if (!reduced && dt) {
         if ((smoke -= dt) < 0) {
@@ -672,6 +695,20 @@ function makeErrandProp(scene, task, kit, stuff) {
   });
   groups[1].visible = false;
   return { start: groups[0], end: groups[1], pickupHouse: task.pickup.cottage, deliveryHouse: task.delivery.cottage };
+}
+
+/** The ball of snow that Tiger pushes over the ice. */
+function snowball() {
+  const geometry = new THREE.IcosahedronGeometry(.21, 4), at = geometry.attributes.position, colors = [], p = new THREE.Vector3(), c = new THREE.Color();
+  for (let i = 0; i < at.count; i++) {
+    p.fromBufferAttribute(at, i);
+    p.multiplyScalar(.93 + .12 * noise(p.x * 14 + 3, p.y * 14 + p.z * 9));
+    at.setXYZ(i, p.x, p.y, p.z);
+    c.set('#9fb0de').lerp(new THREE.Color('#fff6ea'), THREE.MathUtils.smoothstep(noise(p.x * 11, p.z * 11 + p.y * 7), .1, .8));
+    colors.push(c.r, c.g, c.b);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true }));
 }
 
 function makeCanopySnow(scene, lowPower) {

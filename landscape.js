@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageFirs, snowbanks } from './village.js?v=14';
+import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageFirs, snowbanks } from './village.js?v=20';
 import { courses } from './runner-course.js?v=13';
 import { pines } from './forest.js';
 import { noise } from './noise.js';
@@ -239,9 +239,9 @@ async function plantFirs(scene, lowPower) {
 }
 
 async function plantHills(scene) {
-  scene.add(await standing('hills', bakedMaterial()));
+  scene.add(await standing('hills', bakedMaterial({ air: .66 })));
   scene.add(await standing('rim', bakedMaterial()));
-  const model = await loadModel('pine'), geometry = geometryOf(model.parts[0]), material = bakedMaterial(), groups = new Map();
+  const model = await loadModel('pine'), geometry = geometryOf(model.parts[0]), material = bakedMaterial({ air: .74 }), groups = new Map();
   for (const pine of pines) {
     const key = Math.floor((Math.atan2(pine[2], pine[0]) / Math.PI / 2 + .5) * 12);
     if (!groups.has(key)) groups.set(key, []);

@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { loadModel, geometryOf, picture, thinOf } from './models.js';
 import { lightHere, litMaterial, shadowMaterial, shadeAt, SUN } from './light.js';
-import { cottageAt, floorAt } from './village.js?v=14';
+import { cottageAt, floorAt } from './village.js?v=20';
 
 const { min, max, abs, hypot, exp, sin, cos, PI } = Math, smooth = THREE.MathUtils.smoothstep;
 /** Metres of ground that go by in one round of the feet, for a cat of size 1. The clips are made for exactly this. */
@@ -62,7 +62,7 @@ const coats = new Map();
 function coat(name, lowPower) {
   if (!coats.has(name)) coats.set(name, Promise.all([
     picture(`${name}.jpg`, { color: true, smooth: lowPower ? 2 : 4 }), lowPower ? null : picture(`${name}_n.jpg`)
-  ]));
+  ]).catch(error => { coats.delete(name); throw error; }));
   return coats.get(name);
 }
 
@@ -113,7 +113,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
   let last = null, speed = 0, rise = 0, phase = seed * .37, idle = seed * 3, landed = 9, wasDown = true, spin = 0, look = 0, nod = 0, lean = 0, restless = 0;
   const steps = { phase: 0, speed: 0, down: true, landed: false, running: false };
 
-  function pose(actor, time, { reduced = false, groomAge = null, watch = null, indoors = false, washed = false } = {}) {
+  function pose(actor, time, { reduced = false, groomAge = null, digAge = null, watch = null, indoors = false, washed = false } = {}) {
     const dt = last === null ? 0 : max(0, min(.1, time - last)), moved = last === null ? 0 : hypot(actor.x - was.x, actor.z - was.z);
     const still = reduced && !actor.moving;
     last = time;
@@ -135,9 +135,11 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     const gait = perWalk < 2.4 ? 'Walk' : perTrot < 3.7 && !actor.running ? 'Trot' : 'Run';
     const moving = speed > .12 && moved < 1.5;
     if (moving && down) phase += moved / (STRIDE[gait] * scale);
-    idle = moving || !down || groomAge !== null || actor.sniff ? 0 : idle + dt;
+    idle = moving || !down || digAge !== null && digAge < 1 || groomAge !== null || actor.sniff ? 0 : idle + dt;
     let want = 'Stand';
+    const digs = digAge !== null && digAge >= 0 && digAge < .42 && down;
     if (!down) want = 'Jump';
+    else if (digs && !still) want = 'Dig';
     else if (landed < .36 && !moving) want = 'Land';
     else if (actor.skidding) want = 'Slide';
     else if (moving) want = gait;
@@ -152,7 +154,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
       want = t < 3 ? 'Stretch' : (t - 3) % 30 > 22 && (t - 3) % 30 < 30 ? 'Groom' : 'Sit';
     }
     if (still && want !== 'Jump') want = seat ?? 'Stand';
-    const quick = want === 'Jump' ? 26 : want === 'Land' || landed < .4 ? 20 : moving ? 12 : want === 'Sit' || weights.Sit > .05 ? 3.4 : 7;
+    const quick = want === 'Jump' || want === 'Dig' ? 26 : want === 'Land' || landed < .4 ? 20 : moving ? 12 : want === 'Sit' || weights.Sit > .05 ? 3.4 : 7;
     const share = last === null || dt === 0 ? (dt === 0 && restless === 0 ? 1 : 0) : 1 - exp(-dt * quick);
     restless = 1;
     weights[want] ??= 0;
@@ -166,6 +168,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
       if (k === 'Walk' || k === 'Trot' || k === 'Run') mover.add(k, phase, w);
       else if (k === 'Jump') mover.add(k, max(.06, min(.94, .5 - rise / 11)), w, true);
       else if (k === 'Land') mover.add(k, landed / .42, w, true);
+      else if (k === 'Dig') mover.add(k, (digAge ?? 0) / .42, w, true);
       else if (k === 'Stretch') mover.add(k, t / 3, w, true);
       else mover.add(k, slow / mover.clips[k].seconds, w);
     }

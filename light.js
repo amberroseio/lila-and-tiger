@@ -38,10 +38,12 @@ export const AIR = new THREE.Color().setRGB(.36, .38, .60, THREE.LinearSRGBColor
 
 const unpack = 'vec3 stored = color.rgb; vColor.rgb = stored * stored * 2.0;';
 /** For models that bring their light with them. `sway`: a tree whose top moves in the wind. */
-export function bakedMaterial({ fog = true, sway = false } = {}) {
+export function bakedMaterial({ fog = true, sway = false, air = 1 } = {}) {
   const material = new THREE.MeshBasicMaterial({ vertexColors: true, fog });
   material.onBeforeCompile = shader => {
     shader.uniforms.clock = clock;
+    // hills far away keep more of their own colour, else their trees seem to hang in the air
+    if (air !== 1) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replace('= fogDensity *', `= ${air.toFixed(3)} * fogDensity *`));
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float clock;')
       .replace('#include <color_vertex>', `vColor = vec3(1.0); ${unpack}
@@ -58,7 +60,7 @@ export function bakedMaterial({ fog = true, sway = false } = {}) {
           transformed.x += bend * (sin(clock * 1.1 + rootAt.x * 0.3 + rootAt.z * 0.2) + 0.4 * sin(clock * 2.7 + rootAt.z));
           transformed.y += 0.018 * length(position.xz) * sin(clock * 2.1 + position.x * 1.7 + position.z * 1.3 + rootAt.x);` : ''}`);
   };
-  material.customProgramCacheKey = () => `baked${sway}`;
+  material.customProgramCacheKey = () => `baked${sway}${air}`;
   return material;
 }
 
