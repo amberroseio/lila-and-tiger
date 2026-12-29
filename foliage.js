@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, edge, floorAt, frozenLake, isLakeIce, lakeEdge, pathDistance, snowbanks, villageBeeches, villageFirs } from './village.js?v=27';
+import { cottages, edge, floorAt, frozenLake, isLakeIce, lakeEdge, pathDistance, snowbanks, villageBeeches, villageFirs } from './village.js?v=28';
 import { bakedMaterial, shadeAt, SUN } from './light.js';
 import { glintShader } from './matter.js';
 import { geometryOf, kindAt } from './models.js';

@@ -19,6 +19,8 @@ Task progress saves to the browser. Use Controls to restart Christmas Eve.
 
 Run locally with `python3 -m http.server 8000 --bind 127.0.0.1` and open [localhost:8000](http://127.0.0.1:8000). The game requires WebGL 2. The Three.js engine is bundled under its MIT license in `vendor`.
 
+**In a VR headset** (made for Meta Quest, also for one on a computer) open the game in its browser, start it and choose **Play in VR**. One stands behind Lila. The left stick walks where you look and the right stick turns; A jumps, climbs and leaps, B or the trigger acts, X grooms Tiger, a grip runs and Y opens the menu. It needs the controllers.
+
 The game can go on the home screen of a phone or tablet (Add to Home Screen or Install in the browser menu) and then opens without the browser around it. `manifest.webmanifest` describes it; the icons in `icons/` are cut from `christmas.jpg`. It still needs a connection to load.
 
 ## The pictures
@@ -32,6 +34,8 @@ Every surface is physically based. `matter-kinds.js` lists fifteen materials wit
 On a device with the power for it, `post.js` finishes each frame: smooth edges, glow around lamps, rays of the low sun, soft shade in corners and balanced colours. `mirror.js` draws the village once more for the ice. Lit windows show a room behind the glass.
 
 Every costly effect has a switch in `effects.js`, and the game works the switches by itself. When frames take too long it turns off one effect after the other, then shortens the distances, then lowers the resolution. When there is time to spare it brings them back, and does not try again what made it slow. A new costly effect needs a place in that list, and must cost nothing while its `value` is 0.
+
+`headset.js` is the game in VR. Only the player's head and right stick turn the view: the game must never do it, or people get sick. Bends in a chase are steps with a short blink, and quick movement narrows the view. A headset does not show the page, so its texts and menus are read from there and drawn on boards; a new menu made of headings, paragraphs, lists and buttons works by itself. The switches in `effects.js` get other limits there, because a headset has less time for a frame.
 
 What stays in place has its shadow in `assets/snow.jpg`. Place new things in `yard.js`, so that the game and `art/ground.mjs` both know them. What moves or comes and goes throws its shadow through `shadows.js`. `spray.js` holds the snow that flies when a cat runs through a mound.
 

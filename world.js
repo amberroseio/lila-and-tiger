@@ -1,6 +1,6 @@
-import { activeFork } from './footprints.js?v=27';
+import { activeFork } from './footprints.js?v=28';
 import * as THREE from './vendor/three.module.min.js';
-import { christmas, cottages, floorAt, hollies, landingHeightAt, roomAt, villageBeeches, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=27';
+import { christmas, cottages, floorAt, hollies, landingHeightAt, roomAt, villageBeeches, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=28';
 import { courses, sampleSegment } from './runner-course.js?v=13';
 import { AIR, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
 import { noise } from './noise.js';
@@ -9,6 +9,8 @@ import { makeDetail, range } from './detail.js';
 import { castShadow, castShadows, layShadow } from './shadows.js';
 import { makeSpray } from './spray.js';
 import { stones, tableAt, yardThings } from './yard.js';
+import { makeHeadset } from './headset.js';
+import { standalone } from './headset-here.js';
 import { addRound, addTop, boughs, clearOfTrees, finishClimbs, lightStrings, ropePoint, stars, topAt } from './climb.js';
 import { SHINING, makePost } from './post.js';
 import { makeMirror } from './mirror.js';
@@ -30,7 +32,7 @@ function at(scene, x, z) {
   return group;
 }
 
-export async function createWorld(host, season = christmas) {
+export async function createWorld(host, season = christmas, { headset = false, onHeadset } = {}) {
   const scene = new THREE.Scene();
   scene.background = AIR;
   scene.fog = new THREE.FogExp2(0xffffff, .0125);
@@ -38,9 +40,10 @@ export async function createWorld(host, season = christmas) {
   const camera = new THREE.PerspectiveCamera(56, 1, .06, 270);
   const mobile = matchMedia('(pointer: coarse)').matches;
   const memory = navigator.deviceMemory;
-  const lowPower = /Silk\/|\bKFR[A-Z]+WI\b/i.test(navigator.userAgent) || (mobile && memory > 0 && memory <= 4);
+  const lowPower = standalone || /Silk\/|\bKFR[A-Z]+WI\b/i.test(navigator.userAgent) || (mobile && memory > 0 && memory <= 4);
   const renderer = new THREE.WebGLRenderer({
-    antialias: false, stencil: true,
+    // a headset takes its smooth edges from here; elsewhere post.js makes them
+    antialias: headset, stencil: true,
     powerPreference: lowPower ? 'default' : 'high-performance'
   });
   // a tablet draws straight to the screen
@@ -204,7 +207,37 @@ export async function createWorld(host, season = christmas) {
   const drawn = new THREE.Vector2();
   host.replaceChildren(renderer.domElement);
 
+  let takeOff = null, foveation = null;
+  const worn = makeHeadset({
+    renderer, scene, camera,
+    onStart() {
+      const rate = worn.rate;
+      takeOff = quality.wear({
+        least: .16, most: lowPower ? .5 : 1, slow: 1.25 / rate, fast: 1.07 / rate,
+        // the finish works on one flat picture, and the ice would need a village for each eye
+        without: ['mirror', 'corners', 'beams', 'glow', 'finish'], off: lowPower ? ['materials', 'rooms'] : []
+      });
+      foveation = null;
+      onHeadset?.(true);
+    },
+    onEnd() {
+      takeOff?.();
+      takeOff = null;
+      camera.rotation.set(0, 0, 0);
+      cameraReady = false;
+      appliedRatio = 0;
+      resize();
+      onHeadset?.(false);
+    }
+  });
+
   function applyResolution(portrait = false) {
+    if (worn.on) {
+      // its size is fixed, but the edge of the view can be coarser
+      const coarse = quality.scale < 1 ? 1 : lowPower ? .6 : .2;
+      if (coarse !== foveation) renderer.xr.setFoveation(foveation = coarse);
+      return;
+    }
     const ratio = portrait && lowPower ? Math.min(devicePixelRatio, 1, viewportRatio * 1.2) : viewportRatio * quality.scale;
     if (ratio !== appliedRatio) {
       appliedRatio = ratio;
@@ -213,6 +246,7 @@ export async function createWorld(host, season = christmas) {
   }
 
   function resize() {
+    if (worn.on) return;
     const { width, height } = host.getBoundingClientRect();
     if (!width || !height) return;
     camera.aspect = width / height;
@@ -225,6 +259,9 @@ export async function createWorld(host, season = christmas) {
     applyResolution(showingPortrait);
     renderer.setSize(width, height, false);
     renderer.getDrawingBufferSize(drawn);
+    tellHeight();
+  }
+  function tellHeight() {
     for (const tall of [snowfall.tall, puffs.tall, spray.tall, blown.tall, halos.material.uniforms.tall]) tall.value = drawn.y;
   }
   /** Prints where a paw comes down, a little snow behind quick feet, and a ring of it where a cat lands. */
@@ -249,7 +286,9 @@ export async function createWorld(host, season = christmas) {
   resize();
 
   return {
-    render(state, time, dt, reduced, frameInterval = dt) {
+    /** The headset, when one is worn. */
+    worn, loop: step => renderer.setAnimationLoop(step),
+    render(state, time, dt, reduced, frameInterval = dt, paused = false) {
       if (showingPortrait) {
         scene.add(lila.root, tiger.root);
         lila.root.visible = tiger.root.visible = true;
@@ -259,7 +298,7 @@ export async function createWorld(host, season = christmas) {
       quality.frame(frameInterval);
       fadeEffects(dt);
       applyResolution();
-      const { player, kitten, yaw, pitch, invited, mischief, collected, finished, cheeseSaved } = state;
+      const { player, kitten, yaw, invited, mischief, collected, finished, cheeseSaved } = state, pitch = worn.on ? 0 : state.pitch;
       const inside = roomAt(player);
       visibleRooms.clear();
       for (const { cottage, interior, hall, door } of buildings) {
@@ -359,7 +398,8 @@ export async function createWorld(host, season = christmas) {
 
       groomBlend = reduced ? Number(Boolean(state.groom)) :
         THREE.MathUtils.lerp(groomBlend, Number(Boolean(state.groom)), Math.min(1, dt * 7));
-      const viewYaw = state.groom?.yaw ?? yaw;
+      if (worn.on) groomBlend = 0;
+      const viewYaw = worn.on ? worn.yaw : state.groom?.yaw ?? yaw;
       const dx = Math.sin(viewYaw), dz = Math.cos(viewYaw);
       const centerX = THREE.MathUtils.lerp(player.x, (player.x + kitten.x) / 2, groomBlend);
       const centerZ = THREE.MathUtils.lerp(player.z, (player.z + kitten.z) / 2, groomBlend);
@@ -393,23 +433,29 @@ export async function createWorld(host, season = christmas) {
       if (inside && !upper && hasUpperFloor(inside, x, z)) {
         altitude = Math.min(altitude, cottageFloor(inside) + wallHeight - .31);
       }
-      const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
-      camera.position.lerp(projection.set(x, altitude, z), blend);
-      const ahead = (1.6 + runnerBlend * 2.28) * (1 - groomBlend);
-      camera.lookAt(centerX - dx * ahead, viewHeight + .89 - pitch * .72 + Math.max(0, -.24 - pitch) * 9 + runnerBlend * .22 - groomBlend * .26, centerZ - dz * ahead);
-      camera.updateMatrixWorld();
-      cameraReady = true;
+      if (worn.on) {
+        worn.place({ x: player.x, z: player.z, distance, level: altitude, aloft: Boolean(player.aloft), grounded: player.grounded, open: paused, dt });
+        if (drawn.y !== worn.tall) { drawn.y = worn.tall; tellHeight(); }
+      } else {
+        const blend = cameraReady && !reduced ? Math.min(1, dt * 16) : 1;
+        camera.position.lerp(projection.set(x, altitude, z), blend);
+        const ahead = (1.6 + runnerBlend * 2.28) * (1 - groomBlend);
+        camera.lookAt(centerX - dx * ahead, viewHeight + .89 - pitch * .72 + Math.max(0, -.24 - pitch) * 9 + runnerBlend * .22 - groomBlend * .26, centerZ - dz * ahead);
+        camera.updateMatrixWorld();
+        cameraReady = true;
+      }
+      const eyes = worn.on ? worn.eye : camera;
       snowfall.time.value += reduced ? 0 : dt;
-      const gust = gustAt(camera.position.x, camera.position.z);
+      const gust = gustAt(eyes.position.x, eyes.position.z);
       snowfall.blown.value.x += gust * 6.0 * dt;
       snowfall.blown.value.y += gust * 3.6 * dt;
       blown.show(!inside);
-      grass.update(camera, [player, kitten]);
-      detail.update(camera, drawn.y);
+      grass.update(eyes, [player, kitten]);
+      detail.update(eyes, drawn.y);
       snowfall.flakes.visible = season.snowfall && !inside;
       canopySnow(state.treeSnow, time, reduced);
       digSnow(state.digSnow);
-      trees(camera, drawn.y, state.treeSnow, time, reduced);
+      trees(eyes, drawn.y, state.treeSnow, time, reduced);
       if (!reduced && dt) {
         if ((smoke -= dt) < 0) {
           smoke = lowPower ? .34 : .2;
@@ -426,8 +472,8 @@ export async function createWorld(host, season = christmas) {
         spray.move([player, kitten], dt, hide);
         puffs.move(dt);
       }
-      mirror?.render(scene, camera, inside ? 0 : effects.mirror.value, [ice, snowfall.flakes, halos]);
-      if (post && effects.finish.value > 0) post.render(scene, camera, { corners: effects.corners.value, beams: inside ? 0 : effects.beams.value, time });
+      if (!worn.on) mirror?.render(scene, camera, inside ? 0 : effects.mirror.value, [ice, snowfall.flakes, halos]);
+      if (post && !worn.on && effects.finish.value > 0) post.render(scene, camera, { corners: effects.corners.value, beams: inside ? 0 : effects.beams.value, time });
       else renderer.render(scene, camera);
     },
     setSearchHighlight(point) {
@@ -485,6 +531,7 @@ export async function createWorld(host, season = christmas) {
       else renderer.render(portraitScene, portraitCamera);
     },
     project(point, height = 1.66) {
+      if (worn.on) return null;
       projection.set(point.x, (point.y ?? floorAt(point.x, point.z)) + height, point.z).project(camera);
       if (projection.z < -1 || projection.z > 1 || Math.abs(projection.x) > .91 || Math.abs(projection.y) > .88) return null;
       return { x: (1 + projection.x) * 50, y: (1 - projection.y) * 50 };

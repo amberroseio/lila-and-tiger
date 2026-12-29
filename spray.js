@@ -1,4 +1,4 @@
-import { floorAt, lakeDistance, lampPosts, snowbanks, villageBeeches } from './village.js?v=27';
+import { floorAt, lakeDistance, lampPosts, snowbanks, villageBeeches } from './village.js?v=28';
 import { shadeAt } from './light.js';
 import { makePuffs } from './landscape.js';
 import { gustAt } from './wind.js';

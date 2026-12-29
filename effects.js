@@ -27,11 +27,11 @@ export function fadeEffects(dt) {
  */
 export function makeAdjuster({ range, least, most, slow, fast, without = [] }) {
   for (const name of ORDER) Object.assign(effects[name], without.includes(name) ? { on: false, value: 0 } : { on: true, value: 1 });
-  const open = ORDER.filter(name => !without.includes(name));
+  let open = ORDER.filter(name => !without.includes(name));
   // a step up that made it slow is not tried again
   const refused = new Set();
   let samples = [], spent = 0, rest = 1, quick = 0, undo = null;
-  const self = { scale: 1, refused, frame };
+  const self = { scale: 1, refused, frame, wear };
 
   function down() {
     if (undo) { undo(); undo = null; return; }
@@ -51,6 +51,32 @@ export function makeAdjuster({ range, least, most, slow, fast, without = [] }) {
       undo = () => { effects[back].on = false; refused.add(back); };
     } else return false;
     return true;
+  }
+  /**
+   * Other limits for a while, as in a headset, which has less time for a frame and cannot do the finish. Gives back what ends it.
+   * `off`: effects that start switched off there and may come on when there is time.
+   */
+  function wear(limits) {
+    const before = { least, most, slow, fast, open, reach: range.value, scale: self.scale, on: ORDER.filter(name => effects[name].on), refused: [...refused] };
+    const begin = (on, value) => {
+      for (const name of ORDER) Object.assign(effects[name], { on: on.includes(name), value: Number(on.includes(name)) });
+      range.value = value;
+      samples = [];
+      spent = quick = 0;
+      rest = 1.5;
+      undo = null;
+    };
+    ({ least, most, slow, fast } = limits);
+    open = open.filter(name => !limits.without.includes(name));
+    self.scale = 1;
+    begin(open.filter(name => before.on.includes(name) && !limits.off.includes(name)), Math.max(least, Math.min(most, range.value)));
+    return () => {
+      ({ least, most, slow, fast, open } = before);
+      self.scale = before.scale;
+      refused.clear();
+      before.refused.forEach(name => refused.add(name));
+      begin(before.on, before.reach);
+    };
   }
   /** Call it with the time since the last frame. */
   function frame(interval) {

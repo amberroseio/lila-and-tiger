@@ -1,4 +1,4 @@
-import { cottageAt, isLakeIce, walkable } from './village.js?v=27';
+import { cottageAt, isLakeIce, walkable } from './village.js?v=28';
 
 const directions = ['Left', 'Straight', 'Right'];
 const angles = [.75, 0, -.75];

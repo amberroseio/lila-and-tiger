@@ -1,6 +1,6 @@
-import { activeFork } from './footprints.js?v=27';
+import { activeFork } from './footprints.js?v=28';
 import { stars } from './climb.js';
-import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge, villageFirs, lampPosts } from './village.js?v=27';
+import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge, villageFirs, lampPosts } from './village.js?v=28';
 import { pines } from './forest.js';
 
 const TAU = Math.PI * 2;
