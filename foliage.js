@@ -1,7 +1,8 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, edge, floorAt, frozenLake, isLakeIce, lakeEdge, pathDistance, snowbanks, villageBeeches, villageFirs } from './village.js?v=24';
+import { cottages, edge, floorAt, frozenLake, isLakeIce, lakeEdge, pathDistance, snowbanks, villageBeeches, villageFirs } from './village.js?v=25';
 import { bakedMaterial, shadeAt, SUN } from './light.js';
-import { geometryOf } from './models.js';
+import { glintShader } from './matter.js';
+import { geometryOf, kindAt } from './models.js';
 import { noise } from './noise.js';
 import { range } from './detail.js';
 import { windShader, windUniforms } from './wind.js';
@@ -19,7 +20,7 @@ const SHAPES = {
   needles: { corners: [[0, -1, 0, 0], [0, 1, 0, 0], [.95, 0, -.3, 0], [0, -1, 0, 0], [0, 1, 0, 0], [1, 0, .22, .5]], faces: [0, 1, 2, 3, 4, 5] },
   leaf: { corners: [[0, 0, 0, 0], [.45, -1, 0, 1], [.45, 1, 0, 1], [1, 0, 0, -1]], faces: [0, 1, 3, 0, 3, 2] }
 };
-const LEFT = [.36, .14];
+const LEFT = [.36, .14], GLOSS = { needles: '0.50', beech: '0.62', holly: '0.30' };
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const f = v => v.toFixed(4);
 /** The share of the leaves that is left at a distance; the shader works out the same. */
@@ -28,13 +29,16 @@ const keep = (d, near, far) => d < near ? 1 + (LEFT[0] - 1) * smooth(near * .3, 
 /** Several parts as one geometry; `foliage` tells the crown from the wood. */
 export function whole(model) {
   const parts = model.parts.map(p => ({ p, g: geometryOf(p), green: p.name === 'needles' || p.name === 'leaves' ? 1 : 0 })), corners = parts.reduce((n, q) => n + q.p.corners, 0);
-  const position = new Float32Array(corners * 3), color = new Uint8Array(corners * 3), foliage = new Uint8Array(corners), index = [];
+  const position = new Float32Array(corners * 3), color = new Uint8Array(corners * 3), foliage = new Uint8Array(corners), normal = new Int8Array(corners * 4), kind = new Uint16Array(corners), open = new Uint8Array(corners), index = [];
   let at = 0;
   for (const { p, g, green } of parts) {
     position.set(g.attributes.position.array, at * 3);
     for (let i = 0; i < p.corners; i++) {
       for (let a = 0; a < 3; a++) color[(at + i) * 3 + a] = p.color[i * 4 + a];
+      for (let a = 0; a < 3; a++) normal[(at + i) * 4 + a] = p.normal[i * 4 + a];
       foliage[at + i] = green;
+      kind[at + i] = kindAt(p, i);
+      open[at + i] = p.normal[i * 4 + 3] * 2;
     }
     for (const i of p.index) index.push(i + at);
     at += p.corners;
@@ -43,6 +47,9 @@ export function whole(model) {
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(color, 3, true));
   geometry.setAttribute('foliage', new THREE.BufferAttribute(foliage, 1));
+  geometry.setAttribute('normal', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(normal, 4), 3, 0, true));
+  geometry.setAttribute('kind', new THREE.BufferAttribute(kind, 1));
+  geometry.setAttribute('open', new THREE.BufferAttribute(open, 1, true));
   geometry.setIndex(index);
   return geometry;
 }
@@ -60,7 +67,7 @@ function strew(model, kind, lowPower, much = 1) {
     upto[i / 3] = sum += b.cross(c).length() * (kind === 'needles' ? .25 + Math.hypot(a.x, a.z) : 1);
     top = Math.max(top, a.y);
   }
-  const at = new Float32Array(count * per * 3), tint = new Uint8Array(count * per * 3), leaf = new Float32Array(count * per * 4), index = new Uint32Array(count * ends.length);
+  const at = new Float32Array(count * per * 3), tint = new Uint8Array(count * per * 3), leaf = new Float32Array(count * per * 4), face = new Int8Array(count * per * 4), index = new Uint32Array(count * ends.length);
   for (let i = 0; i < count; i++) {
     const aim = random() * sum;
     let low = 0, high = upto.length - 1;
@@ -92,6 +99,9 @@ function strew(model, kind, lowPower, much = 1) {
         leaf[o * 4 + e] = way.getComponent(e) * along * long + across.getComponent(e) * aside + point.getComponent(e) * high;
       }
       leaf[o * 4 + 3] = (i + .5) / count;
+      // where its flat side looks, and the sun at its foot
+      for (let e = 0; e < 3; e++) face[o * 4 + e] = Math.round(point.getComponent(e) * 127);
+      face[o * 4 + 3] = part.normal[p * 4 + 3];
     });
     ends.forEach((n, e) => { index[i * ends.length + e] = i * per + n; });
   }
@@ -99,6 +109,7 @@ function strew(model, kind, lowPower, much = 1) {
   geometry.setAttribute('position', new THREE.BufferAttribute(at, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(tint, 3, true));
   geometry.setAttribute('leaf', new THREE.BufferAttribute(leaf, 4));
+  geometry.setAttribute('face', new THREE.BufferAttribute(face, 4, true));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.boundingSphere = geometryOf(part).boundingSphere ?? (geometryOf(part).computeBoundingSphere(), geometryOf(part).boundingSphere);
   geometry.userData = { count, per: ends.length };
@@ -139,9 +150,9 @@ function patched(key, options, change) {
   return materials.get(key);
 }
 function leafMaterial(reach, kind) {
-  return patched(`leaves-${kind}-${reach.x}-${reach.y}`, { sway: true }, shader => {
+  return patched(`leaves-${kind}-${reach.x}-${reach.y}`, { sway: true, surface: false }, shader => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 leaf;\nuniform float viewRange;')
+      .replace('#include <common>', `#include <common>\nattribute vec4 leaf, face;\nuniform float viewRange;\n${glintShader}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${reachShader(reach)}
         vec3 leafAt = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -151,7 +162,12 @@ function leafMaterial(reach, kind) {
         leafBlown.xz += WINDWAY * length(leaf.xyz) * leafGust * ${kind === 'beech' ? '0.7' : '0.35'};
         transformed += (leaf.xyz + leafBlown) * leafSize;
         // the low sun comes through a leaf that hangs before it
-        vColor.rgb *= 1.0 + ${kind === 'beech' ? '1.1' : '0.5'} * pow(max(0.0, dot(normalize(leafAt - cameraPosition), vec3(${f(SUN.x)}, ${f(SUN.y)}, ${f(SUN.z)}))), 3.0);`);
+        vColor.rgb *= 1.0 + ${kind === 'beech' ? '1.1' : '0.5'} * pow(max(0.0, dot(normalize(leafAt - cameraPosition), vec3(${f(SUN.x)}, ${f(SUN.y)}, ${f(SUN.z)}))), 3.0);
+        // wax on a leaf throws back the sun and the sky, on whichever side one sees
+        vec3 leafLook = normalize(cameraPosition - leafAt), leafFace = normalize(mat3(modelMatrix) * face.xyz);
+        leafFace *= dot(leafFace, leafLook) < 0.0 ? -1.0 : 1.0;
+        vColor.rgb += (vec3(2.55, 1.52, 0.86) * face.w * glint(leafFace, leafLook, vec3(${f(SUN.x)}, ${f(SUN.y)}, ${f(SUN.z)}), ${GLOSS[kind]}, 0.04)
+          + vec3(0.24, 0.31, 0.58) * mirror(max(0.0, dot(leafFace, leafLook)), ${GLOSS[kind]}, 0.04) * (0.3 + 0.7 * leaf.w)) * 0.8;`);
   });
 }
 /** For the inside of a crown: darker while leaves hang before it. */
@@ -247,6 +263,8 @@ export function makeGrass(scene, lowPower, clear) {
         tone = mix(tone, vec3(0.95, 0.93, 1.0), smoothstep(0.55, 1.0, way) * step(0.55, fract(own * 33.1)) * 0.75);
         tone *= 0.42 + 0.85 * way + 0.7 * gust * way;
         tone = mix(vec3(0.80, 0.80, 0.90), tone, smoothstep(0.0, 0.22, way));
+        // against the low sun dry straw glows
+        tone *= 1.0 + 1.2 * way * smoothstep(0.4, 0.8, tuftTone.r) * pow(max(0.0, dot(normalize(p - cameraPosition), vec3(${f(SUN.x)}, ${f(SUN.y)}, ${f(SUN.z)}))), 4.0);
         vTone = tone * tuftTone.rgb * tuftTone.rgb * 2.0;
         vec4 mvPosition = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPosition;

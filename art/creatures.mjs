@@ -369,7 +369,7 @@ function make(name) {
   if (k.grow !== 1 && k.grow) out.pos.forEach((p, i) => { let w = 0; for (let q = 0; q < 4; q++) if ([3, 11, 12, 13].includes(out.joints[i * 4 + q])) w += out.weights[i * 4 + q]; const c = BONE_HEAD(k), s = mix(1, k.grow, ease(0.2, 1, w)); out.pos[i] = add(c, mul(sub(p, c), s)); });
   for (const j of [11, 12]) k.rig.bones[j][2] = add(BONE_HEAD(k), mul(sub(k.rig.bones[j][2], BONE_HEAD(k)), k.grow ?? 1));
   const bones = k.rig.bones.map(([n, up, at]) => ({ name: n, up, at }));
-  figure(name, { ...out, pos: out.pos.flat(), nor: out.nor.flat(), bones, small: k.small ?? 2, pictures: { wide: size, high: size, color, normal } });
+  figure(name, { ...out, pos: out.pos.flat(), nor: out.nor.flat(), bones, small: k.small ?? 2, pictures: { wide: size, high: size, color, normal, surface } });
   if (name === 'lila' || k.mouse) motions(k.mouse ? 'mouse_moves' : 'cat_moves', bones.length, clips(k.rig));
 }
 

@@ -27,13 +27,15 @@ export function png(file) {
 }
 
 /** `bones`: { name, up, at }. Writes assets/NAME.bin and its pictures NAME.jpg (coat) and NAME_n.jpg (relief). */
-export function figure(name, { pos, nor, uv, joints, weights, idx, bones, pictures: { wide, high, color, normal }, small = 1 }) {
+export function figure(name, { pos, nor, uv, joints, weights, idx, bones, pictures: { wide, high, color, normal, surface }, small = 1 }) {
   for (let i = 0; i < idx.length; i += 3) {
     const [a, b, c] = [idx[i] * 3, idx[i + 1] * 3, idx[i + 2] * 3], e = [0, 1, 2].map((k) => pos[b + k] - pos[a + k]), f = [0, 1, 2].map((k) => pos[c + k] - pos[a + k]);
     const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
     if (n.reduce((s, v, k) => s + v * (nor[a + k] + nor[b + k] + nor[c + k]), 0) < 0) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
   }
   const half = (from) => { if (small === 1) return from; const w = wide / small, h = high / small, to = Buffer.alloc(w * h * 3); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let t = 0; for (let j = 0; j < small; j++) for (let i = 0; i < small; i++) t += from[((y * small + j) * wide + x * small + i) * 3 + c]; to[(y * w + x) * 3 + c] = t / small / small; } return to; };
+  // the third number of the relief follows from the other two: the roughness takes its place
+  if (surface) for (let i = 0; i < wide * high; i++) normal[i * 3 + 2] = surface[i * 3 + 1];
   fs.writeFileSync(`assets/${name}.jpg`, jpeg(half(color), wide / small, high / small, 88)); fs.writeFileSync(`assets/${name}_n.jpg`, jpeg(half(normal), wide / small, high / small, 82));
   write(name, [{ name: 'coat', pos, nor, uv, bones: joints, weights, idx, lit: true }], { bones });
 }

@@ -1,14 +1,17 @@
-import { activeFork } from './footprints.js?v=24';
+import { activeFork } from './footprints.js?v=25';
 import * as THREE from './vendor/three.module.min.js';
-import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=24';
+import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=25';
 import { courses, sampleSegment } from './runner-course.js?v=13';
 import { AIR, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
 import { noise } from './noise.js';
 import { compose, geometryOf, loadModel, put, standing, thinOf } from './models.js';
 import { makeDetail, range } from './detail.js';
+import { castShadow, castShadows, layShadow } from './shadows.js';
+import { makeSpray } from './spray.js';
+import { yardThings } from './yard.js';
 import { makeImprints } from './imprints.js';
 import { force, gustAt } from './wind.js';
-import { makeAnimal } from './animals.js';
+import { makeAnimal, underneath } from './animals.js';
 import { addHalos, makeLandscape, makePuffs, makeSnowfall, softDot } from './landscape.js';
 
 /** Houses that are built alike share one file. Two that share stand the same way round, so the baked sun fits both. */
@@ -46,7 +49,7 @@ export async function createWorld(host, season = christmas) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
 
-  const inLight = indoorLight(), baked = bakedMaterial(), roomMaterial = Object.assign(bakedMaterial({ fog: false }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  const inLight = indoorLight(), baked = bakedMaterial(), roomMaterial = Object.assign(bakedMaterial({ fog: false, room: true }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
   const detail = makeDetail(), landscaping = makeLandscapeAfterShade(scene, lowPower, detail);
   const loadHouses = Promise.all(cottages.map(async c => {
     const [shell, interior] = await Promise.all([standing('house_' + (shells[c.id] ?? c.id), baked), standing('rooms_' + (rooms[c.id] ?? c.id), roomMaterial)]);
@@ -70,7 +73,7 @@ export async function createWorld(host, season = christmas) {
     scene.add(hall);
     return { cottage: c, interior, hall, door: cottagePoint(c, 0, c.d / 2), fireplace, floor: cottageFloor(c) };
   }));
-  const files = Promise.all(['kit', 'person', 'table', 'cheese', 'bank', 'sign', 'star', 'log', 'plank', 'arrow', 'snowman', 'sledge', 'woodpile', 'hand_lantern', 'bauble_red', 'bauble_gold', 'bauble_blue'].filter(n => n !== 'hand_lantern').map(async n => [n, await loadModel(n)]));
+  const files = Promise.all(['kit', 'person', 'table', 'cheese', 'bank', 'sign', 'star', 'log', 'plank', 'arrow', 'snowman', 'snowman_2', 'sledge', 'sledge_2', 'woodpile', 'hand_lantern', 'bauble_red', 'bauble_gold', 'bauble_blue'].filter(n => n !== 'hand_lantern').map(async n => [n, await loadModel(n)]));
   const lila = await makeAnimal(scene, 'lila', { scale: 1.12, long: true, lowPower });
   const [tiger, buildings, { trees, grass, blown }, loaded] = await Promise.all([
     makeAnimal(scene, 'tiger', { scale: .74, long: true, lowPower, seed: 1 }), loadHouses, landscaping, files
@@ -103,13 +106,13 @@ export async function createWorld(host, season = christmas) {
   const marleyHouse = cottageAt(home.x, home.z);
   const visibleRooms = new Set();
   const [mouseModels, runnerModel, dogModels, guests] = await Promise.all([
-    Promise.all(mice.map((_, i) => makeAnimal(scene, 'mouse', { scale: .42, seat: 'Stand', lowPower, fine: false, seed: i + 2 }))),
-    makeAnimal(scene, 'mouse', { scale: .53, seat: 'Stand', lowPower, fine: !lowPower, seed: 5 }),
-    Promise.all(dogs.map((_, i) => makeAnimal(scene, 'dog', { scale: 1.32, seat: 'Stand', long: !lowPower, lowPower, fine: !lowPower, seed: i + 3 }))),
+    Promise.all(mice.map((_, i) => makeAnimal(scene, 'mouse', { scale: .42, seat: 'Stand', long: true, lowPower, fine: false, seed: i + 2 }))),
+    makeAnimal(scene, 'mouse', { scale: .53, seat: 'Stand', long: true, lowPower, fine: !lowPower, seed: 5 }),
+    Promise.all(dogs.map((_, i) => makeAnimal(scene, 'dog', { scale: 1.32, seat: 'Stand', long: true, lowPower, fine: !lowPower, seed: i + 3 }))),
     Promise.all(places.map(async (point, i) => ({
       point,
       guest: await makeAnimal(scene, point.cottage ? { lil: 'lilly' }[point.cottage.id] ?? point.cottage.id : point.id,
-        { scale: point.cottage ? .82 : .98, seat: i % 2 ? 'Stand' : 'Sit', long: !point.cottage && !lowPower, lowPower, fine: !lowPower, seed: i + 6 }),
+        { scale: point.cottage ? .82 : .98, seat: i % 2 ? 'Stand' : 'Sit', long: !point.cottage, lowPower, fine: !lowPower, seed: i + 6 }),
       seat: { x: home.x - 2.4 + i * 1.6, z: home.z + 3.2, facing: .10 * i - .15 }
     })))
   ]);
@@ -142,7 +145,9 @@ export async function createWorld(host, season = christmas) {
   let displayedHide = null, displayedFork = null;
   const baubles = new Map(ornaments.map(o => {
     const group = at(scene, o.x, o.z);
-    group.add(simple('bauble_' + o.name.split(' ')[0].toLowerCase()));
+    const ball = simple('bauble_' + o.name.split(' ')[0].toLowerCase());
+    group.add(ball);
+    castShadow(ball, o.x, o.z);
     return [o.id, group];
   }));
   const table = at(scene, cheese.x, cheese.z);
@@ -150,12 +155,15 @@ export async function createWorld(host, season = christmas) {
   table.add(simple('table'), cheeseWedge, cover);
   cheeseWedge.position.y = cover.position.y = .785;
   cover.scale.setScalar(1.12);
+  for (const thing of [cheeseWedge, cover]) castShadow(thing, cheese.x, cheese.z);
   const snowfall = makeSnowfall(scene, lowPower), puffs = makePuffs(scene), prints = makeImprints(scene, lowPower ? 150 : 320, { fade: true, fine: !lowPower });
   if (!season.snowfall) snowfall.flakes.visible = false;
   const canopySnow = makeCanopySnow(scene, lowPower);
   const iceToy = snowball();
+  const toyShadow = castShadow(iceToy, frozenLake.x, frozenLake.z, true), toyLight = {};
   iceToy.visible = false;
   scene.add(iceToy);
+  const spray = makeSpray(scene, lowPower);
   let lastDig = null;
   /** Snow that flies back between her legs with every stroke. */
   function digSnow(dig) {
@@ -209,7 +217,7 @@ export async function createWorld(host, season = christmas) {
     applyResolution(showingPortrait);
     renderer.setSize(width, height, false);
     renderer.getDrawingBufferSize(drawn);
-    for (const tall of [snowfall.tall, puffs.tall, blown.tall, halos.material.uniforms.tall]) tall.value = drawn.y;
+    for (const tall of [snowfall.tall, puffs.tall, spray.tall, blown.tall, halos.material.uniforms.tall]) tall.value = drawn.y;
   }
   /** Prints where a paw comes down, a little snow behind quick feet, and a ring of it where a cat lands. */
   function leaveMarks(actor, step, size, dt) {
@@ -292,6 +300,7 @@ export async function createWorld(host, season = christmas) {
         const dx = iceChase.x - kitten.x, dz = iceChase.z - kitten.z, stretch = Math.min(1, .95 / Math.max(.01, Math.hypot(dx, dz)));
         iceToy.position.set(kitten.x + dx * stretch, frozenLake.y + .23, kitten.z + dz * stretch);
         iceToy.rotation.set(iceToy.position.z * 4.5, 0, -iceToy.position.x * 4.5);
+        layShadow(toyShadow.material, iceToy.position.x, iceToy.position.z, shadeAt(iceToy.position.x, iceToy.position.z, toyLight).sun, frozenLake.y);
       }
       clock.value = reduced ? 0 : time;
       force.value = reduced ? 0 : 1;
@@ -425,6 +434,8 @@ export async function createWorld(host, season = christmas) {
           const way = player.facing;
           puffs.puff(player.x - sin(way) * .78, player.y + .92, player.z - cos(way) * .78, { vx: -sin(way) * .5, vy: .16, vz: -cos(way) * .5, size: .07, grow: .26, life: 1.1, alpha: .22 });
         }
+        for (const [id, mound] of banks) spray.heights.set(id, mound.scale.y);
+        spray.move([player, kitten], dt, hide);
         puffs.move(dt);
       }
       renderer.render(scene, camera);
@@ -563,6 +574,7 @@ function makeRunnerTracks(scene, simple) {
         const point = sampleSegment(segment, distance), mesh = simple(name), group = at(root, point.x, point.z);
         group.rotation.y = segment.yaw;
         group.add(mesh);
+        castShadow(mesh, point.x, point.z);
         return group;
       };
       if (segment.hurdle !== null) place('log', segment.hurdle);
@@ -593,6 +605,7 @@ function makeRunnerTracks(scene, simple) {
       planks.setColorAt(i, tint.setRGB(.5 + .5 * sun + .4 * lamp, .6 + .4 * sun + .2 * lamp, .85 + .15 * sun));
     });
     root.add(planks);
+    castShadows(planks);
     root.visible = false;
     scene.add(root);
     return [id, { root, stars, reached: -1 }];
@@ -620,10 +633,16 @@ function gardenDetails(scene, simple) {
   words.position.set(-.027, 1.615, .116).applyAxisAngle(new THREE.Vector3(0, 1, 0), -.23);
   words.rotation.y = -.23;
   post.add(words);
-  for (const [name, x, z, turn] of [['snowman', 6.2, 26.6, .4], ['snowman', -16.2, 3.6, 1.2], ['sledge', -15.4, 22.9, .9], ['sledge', 15.2, -9.0, 2.2], ['woodpile', -15.6, -5.2, PI / 2], ['woodpile', 6.65, 35.2, PI / 2], ['woodpile', 31.2, -14.5, PI / 2]]) {
+  const under = underneath();
+  for (const { model: name, x, z, turn } of yardThings) {
     const group = at(scene, x, z);
     group.rotation.y = turn;
     group.add(simple(name));
+    // in the shade of a house it has no long shadow, but it still keeps the light from the snow it stands on
+    const [wide, deep] = { snowman: [1.7, 1.7], sledge: [2.1, 1.2], woodpile: [2.5, 1.2] }[name.split('_')[0]];
+    const dark = new THREE.Mesh(new THREE.PlaneGeometry(wide, deep).rotateX(-PI / 2), under);
+    dark.position.y = .04;
+    group.add(dark);
   }
 }
 
@@ -710,7 +729,9 @@ function makeErrandProp(scene, task, kit, stuff) {
   const groups = [task.pickup, task.delivery].map(spot => {
     const pile = at(scene, spot.x, spot.z);
     pile.position.y = spot.y + .012;
-    pile.add(compose(kit, [[name]], stuff(spot.x, spot.z)));
+    const item = compose(kit, [[name]], stuff(spot.x, spot.z));
+    pile.add(item);
+    if (!spot.cottage) castShadow(item, spot.x, spot.z);
     if (task.item === 'lantern') {
       const shine = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: '#ffa552', blending: THREE.AdditiveBlending, depthWrite: false, opacity: .8 }));
       shine.position.y = .22;
@@ -731,10 +752,14 @@ function snowball() {
     p.multiplyScalar(.93 + .12 * noise(p.x * 14 + 3, p.y * 14 + p.z * 9));
     at.setXYZ(i, p.x, p.y, p.z);
     c.set('#9fb0de').lerp(new THREE.Color('#fff6ea'), THREE.MathUtils.smoothstep(noise(p.x * 11, p.z * 11 + p.y * 7), .1, .8));
-    colors.push(c.r, c.g, c.b);
+    // stored as in the models: the root of half the light
+    colors.push(Math.sqrt(c.r / 2), Math.sqrt(c.g / 2), Math.sqrt(c.b / 2));
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true }));
+  geometry.setAttribute('kind', new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(1), 1));
+  geometry.setAttribute('open', new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(.4), 1));
+  geometry.computeVertexNormals();
+  return new THREE.Mesh(geometry, bakedMaterial());
 }
 
 function makeCanopySnow(scene, lowPower) {
