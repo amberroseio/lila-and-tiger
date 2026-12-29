@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageFirs, snowbanks } from './village.js?v=20';
+import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageFirs, snowbanks } from './village.js?v=22';
 import { courses } from './runner-course.js?v=13';
 import { pines } from './forest.js';
 import { noise } from './noise.js';

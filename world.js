@@ -1,5 +1,6 @@
+import { activeFork, makeTrackStamp } from './footprints.js?v=22';
 import * as THREE from './vendor/three.module.min.js';
-import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=20';
+import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=22';
 import { courses, sampleSegment } from './runner-course.js?v=13';
 import { AIR, SUN, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
 import { noise } from './noise.js';
@@ -133,7 +134,7 @@ export async function createWorld(host, season = christmas) {
     return [bank.id, mound];
   }));
   const pawTrail = makePawTrail(scene);
-  let displayedHide = null;
+  let displayedHide = null, displayedFork = null;
   const baubles = new Map(ornaments.map(o => {
     const group = at(scene, o.x, o.z);
     group.add(simple('bauble_' + o.name.split(' ')[0].toLowerCase()));
@@ -313,9 +314,11 @@ export async function createWorld(host, season = christmas) {
       dogModels.forEach((dog, i) => dog.pose(state.dogActors[i], time, { reduced, watch: near }));
       tiger.root.visible = !hide?.hidden;
       for (const [cat, actor, step, size] of strides) if (cat.root.visible && !reduced) leaveMarks(cat, actor, step, size, dt);
-      if (hide !== displayedHide) {
+      const fork = activeFork(hide);
+      if (hide !== displayedHide || fork !== displayedFork) {
         displayedHide = hide;
-        if (hide) pawTrail.place(hide);
+        displayedFork = fork;
+        if (hide) pawTrail.place(hide, fork);
       }
       pawTrail.root.visible = Boolean(hide?.hidden);
       for (const [id, mound] of banks) {
@@ -332,7 +335,7 @@ export async function createWorld(host, season = christmas) {
       });
       for (const [id, { group, neat, mess, cottage }] of props) {
         group.visible = visibleRooms.has(cottage);
-        mess.visible = mischief.has(id) && !invited.has(id);
+        mess.visible = mischief.has(id) && !invited.has(id) && !state.houseDone.has(id);
         neat.visible = !mess.visible;
       }
       for (const [id, prop] of errandProps) {
@@ -653,29 +656,52 @@ function makePawTrail(scene) {
   const root = new THREE.Group();
   scene.add(root);
   root.visible = false;
-  const geo = new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2);
-  const ink = new THREE.MeshBasicMaterial({ color: '#768da9', transparent: true, opacity: .67, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
-  const stamps = Array.from({ length: 10 }, () => {
-    const stamp = new THREE.Group();
-    root.add(stamp);
-    for (const [x, z, sx, sz] of [[0,.025,.074,.063], [-.074,-.045,.024,.030], [-.023,-.085,.025,.030], [.029,-.083,.024,.029], [.078,-.044,.024,.027]]) {
-      const pad = new THREE.Mesh(geo, ink);
-      pad.position.set(x,0,z);
-      pad.scale.set(sx,1,sz);
-      stamp.add(pad);
-    }
-    return stamp;
-  });
-  return { root, place({ bank, from }) {
-    const length = Math.hypot(from.x - bank.x, from.z - bank.z) || 1;
-    const dx = (from.x - bank.x) / length, dz = (from.z - bank.z) / length;
-    stamps.forEach((stamp, i) => {
-      const radius = 1.38 + i * .25;
-      const side = (i % 2 ? 1 : -1) * (.106 + i * .009);
-      const x = bank.x + dx * radius + dz * side, z = bank.z + dz * radius - dx * side;
-      stamp.position.set(x, floorAt(x,z) + .019, z);
-      stamp.rotation.y = Math.atan2(dx,dz);
+  const geometry = new THREE.PlaneGeometry().rotateX(-Math.PI / 2);
+  const marks = new Map();
+  for (const mark of ['cat', 'dog', 'bird', 'boot']) {
+    const map = new THREE.CanvasTexture(makeTrackStamp(mark));
+    map.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.MeshBasicMaterial({
+      map, transparent: true, opacity: .77, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
     });
+    const stamps = new THREE.InstancedMesh(geometry, material, 10);
+    stamps.frustumCulled = false;
+    stamps.count = 0;
+    root.add(stamps);
+    marks.set(mark, stamps);
+  }
+  const dummy = new THREE.Object3D();
+  function stamp(mark, x, z, angle, size) {
+    if (!walkable(x, z, .1)) return;
+    const stamps = marks.get(mark);
+    dummy.position.set(x, floorAt(x, z) + .032, z);
+    dummy.rotation.y = angle + Math.PI;
+    dummy.scale.set(size, 1, size);
+    dummy.updateMatrix();
+    stamps.setMatrixAt(stamps.count++, dummy.matrix);
+  }
+  return { root, place({ bank, from, forks }, fork) {
+    for (const stamps of marks.values()) stamps.count = 0;
+    if (fork) {
+      for (const option of fork.options) {
+        const sin = Math.sin(option.angle), cos = Math.cos(option.angle);
+        for (let i = 0; i < 4; i++) {
+          const step = .50 + i * .43;
+          const side = (i % 2 ? .12 : -.12);
+          stamp(option.mark, fork.x + sin * step + cos * side, fork.z + cos * step - sin * side,
+            option.angle, option.mark === 'cat' ? .30 : .48);
+        }
+      }
+    } else {
+      const previous = forks?.[forks.length - 1] ?? from;
+      const length = Math.hypot(previous.x - bank.x, previous.z - bank.z) || 1;
+      const dx = (previous.x - bank.x) / length, dz = (previous.z - bank.z) / length;
+      for (let i = 0; i < 8; i++) {
+        const radius = 1.35 + i * .27, side = i % 2 ? .12 : -.12;
+        stamp('cat', bank.x + dx * radius + dz * side, bank.z + dz * radius - dx * side, Math.atan2(-dx, -dz), .32);
+      }
+    }
+    for (const stamps of marks.values()) stamps.instanceMatrix.needsUpdate = true;
   } };
 }
 

@@ -1,4 +1,5 @@
-import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge, villageFirs, lampPosts } from './village.js?v=20';
+import { activeFork } from './footprints.js?v=22';
+import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge, villageFirs, lampPosts } from './village.js?v=22';
 import { pines } from './forest.js';
 
 const TAU = Math.PI * 2;
@@ -156,7 +157,7 @@ export function mapTargets(state) {
     ...mice.filter(m => !state.scared.has(m.id)),
     ...(state.gardenEntered && !state.gardenMouseChased && !state.finished ? [gardenMouse] : []),
     ...(state.called && !state.cheeseSaved ? [cheese] : []),
-    ...houseTasks.filter(task => !state.houseDone.has(task.id)), ...(state.snowHide ? [state.snowHide.bank] : []), ...(marked ? [marked] : [])];
+    ...houseTasks.filter(task => !state.houseDone.has(task.id)), ...(state.snowHide ? [activeFork(state.snowHide) ?? state.snowHide.bank] : []), ...(marked ? [marked] : [])];
 }
 
 // Tiger on the run has no id
@@ -312,16 +313,16 @@ export function drawMap(canvas, state, active, detailed = false) {
       labels.push({ text: mark.name, x, y, priority: mark.id === active?.id ? 3 : kind === 'home' ? 2 : 1 });
     }
   }
-  placeLabels(ctx, labels, width, height, r);
+  placeLabels(ctx, labels, point(state.player.x, state.player.z), width, height, r);
   lila(ctx, ...point(state.player.x, state.player.z), state.yaw, r * .7);
   ctx.font = '700 15px system-ui';
   ctx.fillStyle = '#fff1d3';
   ctx.fillText('N ↑', width - 38, 26);
 }
 
-function placeLabels(ctx, labels, width, height, r) {
-  // names keep off the pictures
-  const used = labels.map(({ x, y }) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 })), h = 21;
+function placeLabels(ctx, labels, player, width, height, r) {
+  // names keep off the pictures and off Lila
+  const used = [...labels.map(({ x, y }) => [x, y]), player].map(([x, y]) => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 })), h = 21;
   labels.sort((a, b) => b.priority - a.priority);
   ctx.font = '650 14px system-ui';
   for (const { text, x, y, priority } of labels) {

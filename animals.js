@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { loadModel, geometryOf, picture, thinOf } from './models.js';
 import { lightHere, litMaterial, shadowMaterial, shadeAt, SUN } from './light.js';
-import { cottageAt, floorAt } from './village.js?v=20';
+import { cottageAt, floorAt } from './village.js?v=22';
 
 const { min, max, abs, hypot, exp, sin, cos, PI } = Math, smooth = THREE.MathUtils.smoothstep;
 /** Metres of ground that go by in one round of the feet, for a cat of size 1. The clips are made for exactly this. */
