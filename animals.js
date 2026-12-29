@@ -2,11 +2,11 @@ import * as THREE from './vendor/three.module.min.js';
 import { loadModel, geometryOf, picture, thinOf } from './models.js';
 import { lightHere, litMaterial, shadowMaterial, shadeAt, SUN } from './light.js';
 import { layShadow } from './shadows.js';
-import { floorAt } from './village.js?v=26';
+import { floorAt, landingHeightAt } from './village.js?v=27';
 
 const { min, max, abs, hypot, exp, sin, cos, PI } = Math, smooth = THREE.MathUtils.smoothstep;
 /** Metres of ground that go by in one round of the feet, for a cat of size 1. The clips are made for exactly this. */
-const STRIDE = { Walk: .78125, Trot: 1.4737, Run: 2.7273 };
+const STRIDE = { Walk: .78125, Trot: 1.4737, Run: 2.7273, Climb: .742 };
 /** When each paw comes down in a round: front left, front right, hind left, hind right. As in art/gaits.mjs. */
 const FALLS = { Walk: [.25, .75, 0, .5], Trot: [.5, 0, .02, .52], Run: [.60, .49, .06, 0] };
 const DAY = 56;
@@ -45,6 +45,7 @@ class Mover {
 
 const turned = new THREE.Quaternion(), euler = new THREE.Euler();
 function nudge(bone, x, y, z) { bone.quaternion.premultiply(turned.setFromEuler(euler.set(x, y, z, 'YXZ'))); }
+const basis = new THREE.Matrix4(), axisX = new THREE.Vector3(), axisY = new THREE.Vector3(), axisZ = new THREE.Vector3(), laid = new THREE.Quaternion(), upright = new THREE.Vector3(0, 1, 0);
 const wrap = a => Math.atan2(sin(a), cos(a));
 
 let roundShadow;
@@ -114,21 +115,21 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
   }
 
   const mover = new Mover(motion, bones), weights = { Stand: 1 }, here = { sun: 1, lamp: 0 }, was = { x: 0, y: 0, z: 0 };
-  let last = null, speed = 0, rise = 0, phase = seed * .37, idle = seed * 3, landed = 9, wasDown = true, spin = 0, look = 0, nod = 0, lean = 0, restless = 0, heading = null, swing = 0, gait = 'Walk', quicken = 0, wasSpeed = 0, rock = 0, rocking = 0, tilt = 0, glance = 0;
+  let last = null, speed = 0, rise = 0, phase = seed * .37, idle = seed * 3, landed = 9, wasDown = true, spin = 0, look = 0, nod = 0, lean = 0, restless = 0, heading = null, swing = 0, gait = 'Walk', quicken = 0, wasSpeed = 0, rock = 0, rocking = 0, tilt = 0, glance = 0, tipped = 0;
   // the tail follows as a rope does: each piece turns after the one before it
   const rope = [0, 0, 0, 0, 0, 0], drop = [0, 0, 0, 0, 0, 0];
   const steps = { phase: 0, speed: 0, down: true, landed: false, running: false, fell: [] };
   const paws = ['frontL3', 'frontR3', 'hindL4', 'hindR4'].map(n => bones.find(b => b.name === n)), paw = new THREE.Vector3();
 
   function pose(actor, time, { reduced = false, groomAge = null, digAge = null, watch = null, gaze = null, prey = null, indoors = false, washed = false } = {}) {
-    const dt = last === null ? 0 : max(0, min(.1, time - last)), moved = last === null ? 0 : hypot(actor.x - was.x, actor.z - was.z);
+    const dt = last === null ? 0 : max(0, min(.1, time - last)), clung = Boolean(actor.up), moved = last === null ? 0 : hypot(actor.x - was.x, actor.z - was.z, clung || tipped > .1 ? actor.y - was.y : 0);
     const still = reduced && !actor.moving;
     last = time;
     // speed comes from the ground that really went by, so the paws fit it whatever moves the cat
     if (moved > 1.5) speed = 0;
     else if (dt > 0) speed += (moved / dt - speed) * (1 - exp(-dt * 16));
     if (!actor.moving && speed < .25) speed = 0;
-    const down = actor.grounded !== false;
+    const held = Boolean(actor.climb || actor.held), down = actor.grounded !== false || held;
     if (dt > 0) rise += ((actor.y - was.y) / dt - rise) * (1 - exp(-dt * 26));
     // the game may turn an animal at once; its body needs time for it, and more of it when it has to step round on the spot
     if (heading === null || moved > 1.5 || actor.portrait || dt === 0) { heading = actor.facing; swing = 0; }
@@ -147,11 +148,12 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     // which way of going: a slow walk, a trot, or a gallop as soon as a trot would need its feet too fast
     const perTrot = speed / (STRIDE.Trot * scale), perWalk = speed / (STRIDE.Walk * scale);
     // (it keeps to its gait a little beyond the border, so that it doesn't change feet all the time)
-    if (perWalk < (gait === 'Walk' ? 2.3 : 1.8)) gait = 'Walk';
+    if (clung) gait = 'Climb';
+    else if (perWalk < (gait === 'Walk' ? 2.3 : 1.8)) gait = 'Walk';
     else gait = perTrot < (gait === 'Run' ? 2.9 : 3.4) && !(actor.running && perTrot > 1.8) ? 'Trot' : 'Run';
     const moving = going, pivot = !moving && down && !still && !actor.skidding && !actor.portrait && groomAge === null ? smooth(abs(swing), .25, 1.4) : 0;
     const before = phase;
-    if (moving && down) phase += moved / (STRIDE[gait] * scale);
+    if (moving && down) phase += moved / (STRIDE[gait] * scale) * (clung && actor.backwards ? -1 : 1);
     // small steps to turn round on the spot; and the last step before a stop is finished, not dropped
     else if (down) phase += dt * max(abs(swing) * .55, 1.3 * ((weights.Walk ?? 0) + (weights.Trot ?? 0) + (weights.Run ?? 0)));
     idle = moving || pivot > .5 || !down || digAge !== null && digAge < 1 || groomAge !== null || actor.sniff ? 0 : idle + dt;
@@ -160,6 +162,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     let want = 'Stand', stretch = 0;
     const digs = digAge !== null && digAge >= 0 && digAge < .42 && down;
     if (!down) want = 'Jump';
+    else if (clung) want = 'Climb';
     else if (digs && !still) want = 'Dig';
     else if (landed < .36 && !moving) want = 'Land';
     else if (actor.skidding) want = 'Slide';
@@ -189,7 +192,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     mover.clear();
     for (const k in weights) {
       const w = weights[k] / sum;
-      if (k === 'Walk' || k === 'Trot' || k === 'Run') mover.add(k, phase, w);
+      if (k === 'Walk' || k === 'Trot' || k === 'Run' || k === 'Climb') mover.add(k, phase, w);
       else if (k === 'Turn') { mover.add('Walk', phase, w * .6); mover.add('Stand', slow / mover.clips.Stand.seconds, w * .4); }
       else if (k === 'Jump') mover.add(k, max(.06, min(.94, .5 - rise / 11)), w, true);
       else if (k === 'Land') mover.add(k, landed / .42, w, true);
@@ -205,7 +208,8 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     // the head turns first, the body comes after it
     const ahead = wrap(actor.facing - heading);
     let aim = moving || pivot > .1 ? max(-.75, min(.75, spin * .09 + ahead * .7)) : 0, dip = 0;
-    if (gaze !== null && !moving && groomAge === null) aim = max(-1.1, min(1.1, wrap(gaze - heading)));
+    if (clung) aim = 0;
+    else if (gaze !== null && !moving && groomAge === null) aim = max(-1.1, min(1.1, wrap(gaze - heading)));
     else if ((hunting ? watch = prey : watch) && !moving && pivot < .1 && groomAge === null && !actor.portrait) {
       const dx = watch.x - actor.x, dz = watch.z - actor.z, far = hypot(dx, dz), off = wrap(Math.atan2(-dx, -dz) - heading);
       if (far < 7 && far > .3 && abs(off) < 1.9) {
@@ -246,13 +250,23 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     }
 
     root.position.set(actor.x, actor.y, actor.z);
-    root.rotation.y = heading;
+    tipped += ((clung ? 1 : 0) - tipped) * (dt ? 1 - exp(-dt * 11) : 1);
+    if (clung || tipped > .02 && !actor.portrait) {
+      // on a wall its feet are towards the wall and its head is up; it turns there and back within a moment
+      if (clung) {
+        axisZ.fromArray(actor.ahead).negate();
+        axisY.fromArray(actor.up);
+        axisX.crossVectors(axisY, axisZ).normalize();
+        laid.setFromRotationMatrix(basis.makeBasis(axisX, axisY, axisZ));
+      } else laid.setFromAxisAngle(upright, heading);
+      root.quaternion.slerp(laid, dt ? 1 - exp(-dt * 13) : 1);
+    } else root.rotation.set(0, heading, 0);
     let slopeX = 0, slopeZ = 0;
-    const outside = !indoors && !actor.portrait;
-    if (outside) {
+    const outside = !indoors && !actor.portrait, floor = actor.aloft ? (x, z) => landingHeightAt(x, z, actor.y + .35) : floorAt;
+    if (outside && !clung && !(actor.climb || actor.held)) {
       const e = .45 * scale;
-      slopeX = (floorAt(actor.x + e, actor.z) - floorAt(actor.x - e, actor.z)) / (2 * e);
-      slopeZ = (floorAt(actor.x, actor.z + e) - floorAt(actor.x, actor.z - e)) / (2 * e);
+      slopeX = (floor(actor.x + e, actor.z) - floor(actor.x - e, actor.z)) / (2 * e);
+      slopeZ = (floor(actor.x, actor.z + e) - floor(actor.x, actor.z - e)) / (2 * e);
       if (abs(slopeX) > .6 || abs(slopeZ) > .6) slopeX = slopeZ = 0;
     }
     const s = sin(heading), c = cos(heading), climb = -(slopeX * s + slopeZ * c), side = slopeX * c - slopeZ * s;
@@ -264,7 +278,7 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
     tilt += (Math.atan(climb) * flat - tilt) * settle;
     body.rotation.x = tilt + rock;
     body.rotation.z += ((Math.atan(side) * flat * .7 - lean * .55) - body.rotation.z) * settle;
-    const ground = outside ? floorAt(actor.x, actor.z) : actor.y;
+    const ground = outside && !clung && !held ? floor(actor.x, actor.z) : actor.y;
     blob.visible = !actor.portrait && (outside || down);
     const above = max(0, actor.y - ground);
     blob.position.y = (ground - actor.y) / scale + .035;
@@ -273,17 +287,23 @@ export async function makeAnimal(scene, name, { scale = 1.12, seat = null, long 
 
     if (outside) {
       shadeAt(actor.x, actor.z, here);
+      if (actor.aloft) {
+        // the shade of houses and trees stays below
+        const up = smooth(actor.y - floorAt(actor.x, actor.z), 2, 6);
+        here.sun += (1 - here.sun) * up;
+        here.lamp *= 1 - up;
+      }
       light.sun.value += (here.sun - light.sun.value) * (dt ? 1 - exp(-dt * 9) : 1);
       light.lamp.value += (here.lamp * .8 - light.lamp.value) * (dt ? 1 - exp(-dt * 9) : 1);
     }
     if (cast) {
-      cast.visible = outside && light.sun.value > .04;
+      cast.visible = outside && light.sun.value > .04 && !clung && !held && tipped < .3;
       if (cast.visible) {
-        layShadow(cast.material, actor.x, actor.z, light.sun.value, ground);
+        layShadow(cast.material, actor.x, actor.z, light.sun.value, ground, actor.aloft ? floor : undefined);
       }
     }
     steps.fell.length = 0;
-    if (long && down && (moving || pivot > .4)) FALLS[moving ? gait : 'Walk'].forEach((at, i) => {
+    if (long && down && !clung && (moving || pivot > .4)) (FALLS[moving ? gait : 'Walk'] ?? FALLS.Walk).forEach((at, i) => {
       // a moment after it touched, when it carries weight
       if (!paws[i] || Math.floor(phase - at - .03) === Math.floor(before - at - .03)) return;
       if (!steps.fell.length) root.updateWorldMatrix(true, true);

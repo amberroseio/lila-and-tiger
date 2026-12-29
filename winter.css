@@ -256,3 +256,8 @@ dialog,.toast{background:#182631f2}
 
 /* Opened from the home screen there is no browser around the game: keep clear of the camera notch and the home bar. */
 @media(display-mode:standalone),(display-mode:fullscreen){body{box-sizing:border-box;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}}
+
+.climb-marker{position:absolute;z-index:1;display:flex;align-items:center;gap:7px;transform:translate(-50%,-100%);padding:5px 10px 5px 7px;border:1px solid #ffe1a6;border-radius:999px;background:#1b2c3ae6;color:#fff2d8;font:750 12px/1 var(--sans);pointer-events:none;white-space:nowrap}
+.climb-marker[hidden]{display:none}
+.climb-marker::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:6px solid transparent;border-top-color:#ffe1a6;border-bottom:0}
+.touch-layout .climb-marker kbd,.climb-marker i{display:none}

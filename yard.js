@@ -1,4 +1,4 @@
-import { cheese, cottages, floorAt, isLakeIce, pathDistance, snowbanks } from './village.js?v=26';
+import { cheese, cottages, floorAt, isLakeIce, pathDistance, snowbanks } from './village.js?v=27';
 import { courses } from './runner-course.js?v=13';
 import { noise } from './noise.js';
 

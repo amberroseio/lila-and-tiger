@@ -1,5 +1,6 @@
-import { activeFork } from './footprints.js?v=26';
-import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge, villageFirs, lampPosts } from './village.js?v=26';
+import { activeFork } from './footprints.js?v=27';
+import { stars } from './climb.js';
+import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge, villageFirs, lampPosts } from './village.js?v=27';
 import { pines } from './forest.js';
 
 const TAU = Math.PI * 2;
@@ -151,6 +152,28 @@ function spread(ctx, scale, point) {
   ctx.drawImage(land, x, y, LAND * scale, LAND * scale);
 }
 
+/** A small gold star for each one that still lies on a roof or a tree. */
+function lostStars(ctx, state, point, r, inside = () => true) {
+  ctx.save();
+  ctx.fillStyle = '#ffd76a';
+  ctx.strokeStyle = '#4a3310';
+  ctx.lineWidth = r * .16;
+  for (const star of stars) {
+    if (state.stars.has(star.id)) continue;
+    const [x, y] = point(star.x, star.z);
+    if (!inside(x, y)) continue;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI / 5 - Math.PI / 2, far = r * (i % 2 ? .27 : .62);
+      ctx.lineTo(x + Math.cos(a) * far, y + Math.sin(a) * far);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function mapTargets(state) {
   const marked = errandTarget(errands.find(errand => errand.id === state.trackedErrand), state.errands[state.trackedErrand]);
   return [home, garden, frozenLake, ...places, ...ornaments.filter(o => state.gardenEntered && !state.collected.has(o.id)),
@@ -271,6 +294,7 @@ function drawRound(canvas, state, active) {
     const [px, py] = point(mark.x, mark.z);
     if (Math.hypot(px - half, py - half) < half - r * 1.5) icon(ctx, mark, px, py, r, { invited: state.invited.has(mark.id) });
   }
+  lostStars(ctx, state, point, r, (x, y) => Math.hypot(x - half, y - half) < half - r);
   const shade = ctx.createRadialGradient(half, half, half * .72, half, half, half);
   shade.addColorStop(0, '#14204a00');
   shade.addColorStop(1, '#14204a8c');
@@ -313,6 +337,7 @@ export function drawMap(canvas, state, active, detailed = false) {
       labels.push({ text: mark.name, x, y, priority: mark.id === active?.id ? 3 : kind === 'home' ? 2 : 1 });
     }
   }
+  lostStars(ctx, state, point, r);
   placeLabels(ctx, labels, point(state.player.x, state.player.z), width, height, r);
   lila(ctx, ...point(state.player.x, state.player.z), state.yaw, r * .7);
   ctx.font = '700 15px system-ui';

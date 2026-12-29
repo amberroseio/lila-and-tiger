@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, edge, floorAt } from './village.js?v=26';
+import { cottages, edge, floorAt } from './village.js?v=27';
 import { noise } from './noise.js';
 
 // One wind for everything: slow fronts that cross the village, so that grass, trees, leaves and snow all bow as the same gust goes by.

@@ -269,8 +269,22 @@ const solids = cottages.map(cottage => {
   };
 });
 
+// climb.js knows the roofs and everything else one can stand on.
+let topAt = () => -Infinity;
+export function raiseGround(tops) { topAt = tops; }
+/** The room a cat is in: none for one on the roof. */
+export function roomAt({ x, y, z }) {
+  const cottage = cottageAt(x, z);
+  return cottage && y > cottageFloor(cottage) + wallHeight + upperWallHeight - .15 ? undefined : cottage;
+}
+
 export function landingHeightAt(x, z, altitude = Infinity, stairStep = 0) {
   let ground = floorAt(x, z);
+  if (altitude < Infinity) {
+    // from the ground one jumps onto things; only once on top does a step lead further up
+    const top = topAt(x, z, altitude + (altitude > ground + .3 ? Math.max(.055, stairStep) : .055));
+    if (top > ground && !roomAt({ x, y: altitude, z })) return top;
+  }
   const area = solids.find(({ cottage }) => (
     Math.abs(x - cottage.x) <= cottage.w / 2 && Math.abs(z - cottage.z) <= cottage.d / 2
   ));
@@ -294,10 +308,12 @@ export function landingHeightAt(x, z, altitude = Infinity, stairStep = 0) {
 }
 
 export function walkable(x, z, padding = .34, altitude = -Infinity) {
-  if (Math.abs(x) >= edge || Math.abs(z) >= edge || Math.hypot(x + 8, z - 12) <= .8 + padding) return false;
+  if (Math.abs(x) >= edge || Math.abs(z) >= edge || (altitude < 8 && Math.hypot(x + 8, z - 12) <= .8 + padding)) return false;
   for (const area of solids) {
     const { cottage, stair, floor } = area;
     if (Math.abs(x - cottage.x) > cottage.w / 2 + 1 || Math.abs(z - cottage.z) > cottage.d / 2 + 1) continue;
+    // over the roof there are no walls
+    if (altitude > floor + wallHeight + upperWallHeight - .15) continue;
     const { x: lx, z: lz } = cottageSpace(cottage, x, z);
     if (area.walls.some(box => insideBox(box, lx, lz, padding))) return false;
     const relative = altitude - floor;

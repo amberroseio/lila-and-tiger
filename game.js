@@ -1,9 +1,10 @@
-import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, cottageSpace, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=26';
-import { activeFork, createTrackForks, makeTrackStamp } from './footprints.js?v=26';
-import { drawMap, mapReady, mapTargets, pickTarget } from './map.js?v=26';
+import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, cottageSpace, floorAt, landingHeightAt, roomAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=27';
+import { activeFork, createTrackForks, makeTrackStamp } from './footprints.js?v=27';
+import { drawMap, mapReady, mapTargets, pickTarget } from './map.js?v=27';
 import { courses, createRun, runnerTurn, runnerJump, jumpHeight, sampleCourse, sampleSegment, advanceRun } from './runner-course.js?v=13';
 import { playSound, prepareSounds, soundEnabled, toggleSound } from './game-sound.js?v=14';
-import { steerOnIce } from './ice-motion.js?v=26';
+import { steerOnIce } from './ice-motion.js?v=27';
+import { advanceClimb, board, climbDown, edgeAhead, faceAhead, grab, isAloft, keepOut, leapAhead, leapTo, letGo, makeTrail, mayStep, offPerch, scramble, starCount, stars } from './climb.js';
 
 const $ = id => document.getElementById(id);
 const panel = $('panel'), body = $('panel-body'), stage = $('stage'), scene = $('scene');
@@ -28,11 +29,11 @@ const lowBond = 1;
 const digGoal = 24;
 const cleanupSeconds = 10;
 const heartInterval = 300;
-const savedSets = ['invited', 'collected', 'scared', 'mischief', 'stopped', 'houseDone', 'snowRescued', 'ownerWarnings'];
-const actor = (x, z) => ({ x, z, y: floorAt(x, z), facing: 0, moving: false, steps: 0, grounded: true, jumpVelocity: 0, vx: 0, vz: 0, skidding: false, shookTree: false });
+const savedSets = ['invited', 'collected', 'scared', 'mischief', 'stopped', 'houseDone', 'snowRescued', 'ownerWarnings', 'stars'];
+const actor = (x, z) => ({ x, z, y: floorAt(x, z), facing: 0, moving: false, steps: 0, grounded: true, jumpVelocity: 0, vx: 0, vz: 0, skidding: false, shookTree: false, climb: null, leap: null, up: null, ahead: null, held: false, aloft: false });
 const state = {
   player: actor(0, 21), kitten: actor(1.45, 22), yaw: .12, pitch: .12,
-  invited: new Set(), collected: new Set(), scared: new Set(), mischief: new Set(), stopped: new Set(), houseDone: new Set(), snowRescued: new Set(), ownerWarnings: new Set(),
+  invited: new Set(), collected: new Set(), scared: new Set(), mischief: new Set(), stopped: new Set(), houseDone: new Set(), snowRescued: new Set(), ownerWarnings: new Set(), stars: new Set(),
   runnerMode: null, run: null, groom: null, cleanupWarning: null, houseEscort: null, snowHide: null, trackedErrand: null, errands: {}, snowyTiger: false, bond: 3, calmUntil: 0, treeSnow: null, digSnow: null, heartTime: 0, mischiefLevel: 0, stillTime: 0,
   gardenEntered: false, gardenMouseChased: false, gardenMouseActor: actor(gardenMouse.x, gardenMouse.z), called: false, cheeseSaved: false, finished: false, chase: null,
   mouseActors: mice.map(m => ({ ...actor(m.x, m.z), bolting: false })),
@@ -125,7 +126,7 @@ function nextTarget() {
   if (state.snowHide) return activeFork(state.snowHide) ?? { ...state.snowHide.bank, name: 'Tiger’s snowbank' };
   if (state.chase) {
     const kitten = state.kitten;
-    const cottage = cottageAt(kitten.x, kitten.z);
+    const cottage = roomAt(kitten);
     return { ...kitten, cottage, upstairs: upstairs(cottage, kitten.y), name: 'Tiger' };
   }
   if (state.finished) return null;
@@ -149,7 +150,7 @@ function currentTarget() {
     const delivery = errandTarget(errand, state.errands[errand.id]);
     if (delivery) return delivery;
   }
-  const room = cottageAt(state.player.x, state.player.z);
+  const room = roomAt(state.player);
   const high = upstairs(room, state.player.y);
   if (!selected && room) {
     const mess = houseTasks.find(task => task.cottage === room && task.upstairs === high &&
@@ -269,6 +270,7 @@ function populateJournal() {
     'Snowbank rescues · ' + state.snowRescued.size + ' / ' + snowbanks.length;
   body.replaceChildren(
     make('p', state.invited.size + ' of 4 cats invited to Christmas supper at Marley’s house. The map marks it as Home.', 'panel-note'), cards,
+    make('p', 'Lost stars from the village tree · ' + state.stars.size + ' / ' + starCount + '. Look on roofs, chimneys, treetops and strings of lights.', 'panel-note'),
     make('p', 'Chase the mice away from the house · ' + state.scared.size + ' / ' + mice.length, 'panel-note'),
     make('p', state.finished ? 'Christmas supper is underway at Marley’s.' :
       state.cheeseSaved ? 'The cheese is safe. Go to Marley on the porch.' :
@@ -287,6 +289,8 @@ function populateHelp() {
     ['Mouse / ← →', 'Move the mouse to look around. Click the scene to look all the way round. A click then does what the button on the screen offers. Press Esc to free the mouse. You can also drag the view or turn with the arrow keys. On touchscreens, drag the scene outside the thumbstick.'],
     ['Shift / Run button', 'Sprint after Tiger or escape the dogs.'],
     ['Space / Jump button', 'Jump onto furniture such as the cottage sofas and tables.'],
+    ['Climbing', 'Jump at a wall, a tree, a lamp post or a snowman to climb it. Up and down climb, left and right go round. Jump again for a quick scramble; hold back and jump to spring off. At the edge of a roof, Climb down takes you back onto the wall.'],
+    ['Leaping', 'High up, look at a chimney, a treetop or a snowbank. When the mark appears, jump takes you there. The strings of lights are paths: walk onto one from a roof or a treetop.'],
     ['G / Groom Tiger', 'Get close to groom Tiger, distract him from mischief, or clean snow off him.'],
     ['E / tap action', 'Nudge Tiger away up close, tidy his messes, invite a friend, or pick up an ornament.'],
     ['M / J', 'Open the village map or your journal.'],
@@ -452,6 +456,61 @@ function tigerPace(wanted, dt) {
   return tigerSpeed;
 }
 
+const climbTrail = makeTrail();
+let climbHint = null, airTime = 0;
+/** While she has to catch, dig or flee she stays on the ground. */
+const freeToClimb = () => !(state.run || state.runnerMode || state.chase || state.snowHide || state.houseEscort || state.cleanupWarning || state.groom || runnerPreview);
+const wayOf = cat => [-Math.sin(cat.facing), -Math.cos(cat.facing)];
+
+/** What a jump would do right now: climb, leap or let herself down. */
+function climbChoice() {
+  const { player } = state;
+  if (!freeToClimb() || player.leap || roomAt(player)) return null;
+  const target = leapAhead(player, state.yaw);
+  if (player.climb && !player.climb.perched && player.climb.face.kind !== 'rope') return target && { kind: 'leap', target, at: target };
+  if (!player.climb && player.grounded) {
+    const face = faceAhead(player, ...wayOf(player)) ?? faceAhead(player, -Math.sin(state.yaw), -Math.cos(state.yaw), .8);
+    if (face) return { kind: 'climb', face, at: { x: player.x, y: player.y + .75, z: player.z } };
+  }
+  return target && { kind: 'leap', target, at: target };
+}
+
+function touchedDown(what) {
+  const { player } = state;
+  if (what === 'held') { player.shookTree = false; shakeNearbyTree(); }
+  if (what !== 'bank') return;
+  notify('Lila', 'A perfect landing', 'Deep snow is soft, however high you leap from.');
+  state.kitten.onTrail = false;
+  climbTrail.clear();
+}
+
+/** One moment of climbing. False when she is on her feet, on the ground or on a roof. */
+function advanceOnHigh(front, side, dt) {
+  const { player } = state;
+  if (!player.climb && !player.leap) return false;
+  const before = player.climb;
+  touchedDown(advanceClimb(player, { front, side, yaw: state.yaw, run: player.running }, dt));
+  if (player.climb && !player.climb.perched && player.climb.face.kind !== 'rope' && !(elapsed - (state.lookedAt ?? -9) < 1.4)) {
+    // the view comes round behind her, and goes with her round a trunk
+    const off = Math.atan2(Math.sin(player.facing - state.yaw), Math.cos(player.facing - state.yaw));
+    state.yaw += off * (1 - Math.exp(-dt * (before === player.climb ? 4 : 7)));
+  }
+  return true;
+}
+
+function collectStars() {
+  const { player } = state;
+  const star = stars.find(item => !state.stars.has(item.id) && Math.hypot(item.x - player.x, item.y - player.y - .5, item.z - player.z) < 1.15);
+  if (!star) return;
+  state.stars.add(star.id);
+  save();
+  const count = state.stars.size;
+  if (count === starCount) {
+    state.bond = maxBond;
+    completeMission('The village tree shines again!', 'You found all ' + starCount + ' stars. Go and look at the tree by the lake.');
+  } else notify('Lost stars', 'Star found · ' + count + ' / ' + starCount, count === 1 ? 'The wind blew the stars off the village tree. This one is back in its place.' : 'It shines on the village tree again.');
+}
+
 function advanceLila(dt) {
   const { player } = state;
   const turning = Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'));
@@ -460,23 +519,38 @@ function advanceLila(dt) {
   const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + thumbstick.side;
   player.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const scale = (player.running ? 8.3 : 4.25) / Math.max(1, Math.hypot(front, side));
+  if (advanceOnHigh(front, side, dt)) {
+    player.aloft = isAloft(player);
+    return;
+  }
   const previousY = player.y;
-  const priorRoom = cottageAt(player.x, player.z);
+  const priorRoom = roomAt(player);
   const wasOnStairs = onStairway(priorRoom, player.x, player.z);
   const nextY = player.grounded ? previousY : previousY + player.jumpVelocity * dt - 7.2 * dt * dt;
   const x = player.x, z = player.z;
   const sin = Math.sin(state.yaw), cos = Math.cos(state.yaw);
-  steerOnIce(player, (side * cos - front * sin) * scale, (-side * sin - front * cos) * scale, isLakeIce(x, z), dt);
+  steerOnIce(player, (side * cos - front * sin) * scale, (-side * sin - front * cos) * scale, !player.aloft && isLakeIce(x, z), dt);
+  if (!mayStep(player, x + player.vx * dt * 3, z, player.running)) player.vx = 0;
+  if (!mayStep(player, x, z + player.vz * dt * 3, player.running)) player.vz = 0;
   move(player, player.vx * dt, player.vz * dt, .34, Math.max(previousY, nextY));
+  keepOut(player, x, z);
+  const wish = Math.hypot(player.vx, player.vz);
+  airTime = player.grounded ? 0 : airTime + dt;
+  if (freeToClimb() && wish > 1.5) {
+    // claws catch what she flies against, and a string of lights is a path
+    const face = airTime > .10 && !roomAt(player) && faceAhead(player, player.vx / wish, player.vz / wish, .55);
+    if (face) { grab(player, face); return; }
+    if (player.grounded && player.aloft && board(player, player.vx / wish, player.vz / wish)) return;
+  }
   if (player.moving || turning) state.restYaw = state.yaw;
   if (player.x === x) player.vx = 0;
   if (player.z === z) player.vz = 0;
-  const room = cottageAt(player.x, player.z);
+  const room = roomAt(player);
   const onStairs = onStairway(room, player.x, player.z);
   const allowance = player.grounded ? stairStepAllowance : 0;
   const ground = landingHeightAt(player.x, player.z, Math.max(previousY, nextY), allowance);
   if (player.grounded) {
-    if (previousY - ground > (wasOnStairs || onStairs ? stairStepAllowance : .11)) player.grounded = false;
+    if (previousY - ground > (wasOnStairs || onStairs || player.aloft ? stairStepAllowance : .11)) player.grounded = false;
     else player.y = ground;
   } else if (player.jumpVelocity <= 0 && nextY <= ground) {
     player.y = ground;
@@ -487,11 +561,13 @@ function advanceLila(dt) {
     player.jumpVelocity -= 14.4 * dt;
   }
   if (!player.moving && turning) player.facing += Math.atan2(Math.sin(state.yaw - player.facing), Math.cos(state.yaw - player.facing)) * Math.min(1, dt * 15);
-  if (!visitedIce && isLakeIce(player.x, player.z)) {
+  player.aloft = isAloft(player);
+  if (!visitedIce && !player.aloft && isLakeIce(player.x, player.z)) {
     visitedIce = true;
     notify('Frozen Lake', 'You’re on ice!', 'Let go to glide, or steer against the slide to slow down.');
   }
   if (!player.grounded) shakeNearbyTree();
+  if (player.aloft) return;
   const lastStep = trail[trail.length - 1];
   if (player.grounded && (!lastStep || distance(lastStep, player) > .36 || Math.abs(lastStep.y - player.y) > .28)) {
     trail.push({ x: player.x, y: player.y, z: player.z });
@@ -502,6 +578,16 @@ function advanceLila(dt) {
 function jump() {
   if (!playing || panel.open || portrait || state.groom) return;
   if (state.run) return runnerJump(state.run);
+  const choice = climbChoice(), on = state.player.climb;
+  if (choice?.kind === 'climb') return grab(state.player, choice.face);
+  if (choice?.kind === 'leap') return leapTo(state.player, choice.target);
+  if (on) {
+    const back = keys.has('KeyS') || keys.has('ArrowDown') || thumbstick.front < -.4;
+    if (on.perched || on.face.kind === 'rope') letGo(state.player, 3.6);
+    else if (back) letGo(state.player, 4.2);
+    else scramble(state.player);
+    return;
+  }
   if (!state.player.grounded) return;
   state.player.grounded = false;
   state.player.jumpVelocity = 6.65;
@@ -512,8 +598,8 @@ function jump() {
 function shakeNearbyTree() {
   const { player, treeSnow } = state;
   if (player.shookTree || (treeSnow && elapsed - treeSnow.start < .55)) return;
-  const tree = villageFirs.find(fir => distance(player, fir) < 1.64);
-  if (!tree || cottageAt(player.x, player.z)) return;
+  const tree = villageFirs.find(fir => distance(player, fir) < (player.climb ? 2.6 : 1.64));
+  if (!tree || roomAt(player)) return;
   player.shookTree = true;
   state.treeSnow = { tree, start: elapsed };
 }
@@ -546,7 +632,7 @@ function finishChase(stopped) {
   else {
     notify('Tiger', point.id === 'cheese' ? 'A tiny nibble' : 'Look what Tiger did', point.mishap ?? 'Put the cover over the Christmas cheese for Marley.');
     const resident = cottageResidents.find(person => person.cottage === point.cottage);
-    if (resident && cottageAt(state.player.x, state.player.z) === point.cottage) warnAboutMess(resident, point);
+    if (resident && roomAt(state.player) === point.cottage) warnAboutMess(resident, point);
   }
 }
 
@@ -558,7 +644,7 @@ function warnAboutMess(resident, mess) {
 function advanceCleanupWarning() {
   const warning = state.cleanupWarning;
   if (!warning) return;
-  if (cottageAt(state.player.x, state.player.z) !== warning.resident.cottage) {
+  if (roomAt(state.player) !== warning.resident.cottage) {
     state.cleanupWarning = null;
   } else if (elapsed >= warning.deadline) {
     state.cleanupWarning = null;
@@ -584,7 +670,7 @@ function advanceHouseEscort(dt) {
   const { cottage } = resident;
   const person = state.residentActors[cottage.id];
   houseEscort.elapsed += dt;
-  const inside = cottageAt(player.x, player.z) === cottage;
+  const inside = roomAt(player) === cottage;
   if (inside && houseEscort.elapsed < .65) return;
   if (inside) {
     const playerHigh = upstairs(cottage, player.y);
@@ -674,9 +760,31 @@ function advanceTigerPounce(dt) {
   if (progress === 1) landTigerPounce();
 }
 
+/** While Lila is up somewhere Tiger climbs after her. True as long as that decides where he goes. */
+function followUp(dt) {
+  const { kitten, player } = state;
+  climbTrail.note(player, kitten);
+  if (!climbTrail.busy) return false;
+  if (kitten.onTrail) return climbTrail.follow(kitten, player, dt);
+  const start = climbTrail.start, gap = Math.hypot(start.x - kitten.x, start.y - kitten.y, start.z - kitten.z);
+  if (!player.aloft && player.grounded) {
+    // she is down again before he set out
+    climbTrail.clear();
+    return false;
+  }
+  tigerBlockedTime = approach(kitten, start, tigerPace(6.5, dt), dt) < dt * .4 ? tigerBlockedTime + dt : 0;
+  if (gap < .7 || tigerBlockedTime > 1.2) {
+    kitten.onTrail = true;
+    tigerBlockedTime = 0;
+    trail.length = 0;
+  }
+  return true;
+}
+
 function advanceTiger(dt) {
   const { kitten, player, chase } = state;
   kitten.sniff = false;
+  if (!state.snowHide && !chase && !tigerPounce && followUp(dt)) return;
   const hide = state.snowHide;
   if (hide) {
     tigerBlockedTime = 0;
@@ -716,8 +824,8 @@ function advanceTiger(dt) {
     if (chase.time >= chase.limit) finishChase(false);
     return;
   }
-  const playerRoom = cottageAt(player.x, player.z);
-  const kittenRoom = cottageAt(kitten.x, kitten.z);
+  const playerRoom = roomAt(player);
+  const kittenRoom = roomAt(kitten);
   const sameFloor = upstairs(kittenRoom, kitten.y) === upstairs(playerRoom, player.y);
   const gap = distance(kitten, player);
   if (!tigerPounce && state.mischiefLevel > 75 && elapsed >= nextTigerPounce &&
@@ -786,7 +894,7 @@ function advanceTiger(dt) {
   if (!player.grounded || (tigerBlockedTime < .85 && gap < 8)) return;
 
   // A recent step is safe to rejoin after a doorway, staircase or sharp turn.
-  const safe = point => cottageAt(point.x, point.z) === playerRoom &&
+  const safe = point => roomAt(point) === playerRoom &&
     upstairs(playerRoom, point.y) === upstairs(playerRoom, player.y) &&
     Math.abs(point.y - player.y) < 1.25 && walkable(point.x, point.z, .27, point.y);
   let regroup;
@@ -899,7 +1007,7 @@ function endRunner(result) {
 }
 
 function advanceAnimals() {
-  if (runnerPreview || state.snowHide || state.chase || state.houseEscort || cottageAt(state.player.x, state.player.z)) return;
+  if (runnerPreview || state.snowHide || state.chase || state.houseEscort || state.player.aloft || !state.player.grounded || state.kitten.onTrail || roomAt(state.player)) return;
   if (exitedChase && distance(state.player, exitedChase) > exitedChase.radius + 1.1) exitedChase = null;
   const entrance = runnerEntrances.find(item => {
     if (item === exitedChase || distance(state.player, item) >= item.radius) return false;
@@ -913,6 +1021,8 @@ function advanceAnimals() {
 
 function tasks() {
   if (runnerPreview) return;
+  collectStars();
+  if (state.player.aloft || state.kitten.onTrail) return;
   if (!state.gardenEntered && distance(state.player, garden) < 3.6) {
     state.gardenEntered = true;
     if (selected?.id === garden.id) selected = null;
@@ -921,7 +1031,7 @@ function tasks() {
   }
   if (state.chase || state.snowHide || state.runnerMode || state.houseEscort || state.cleanupWarning) return;
   const { player, kitten } = state;
-  const room = cottageAt(player.x, player.z);
+  const room = roomAt(player);
   if (elapsed >= state.calmUntil && !state.stopped.has('ice-skid') && !state.mischief.has('ice-skid') &&
       isLakeIce(player.x, player.z) && isLakeIce(kitten.x, kitten.z) &&
       distance(player, kitten) < 3.2 && distance(player, frozenLake) < 4.8) {
@@ -934,7 +1044,7 @@ function tasks() {
     notify('Frozen Lake', 'Catch Tiger on the ice!', 'Skid after him and tap Steady Tiger when you’re close.');
     return;
   }
-  if (elapsed >= state.calmUntil && !room && !cottageAt(kitten.x, kitten.z) && distance(player, kitten) < 4.0) {
+  if (elapsed >= state.calmUntil && !room && !roomAt(kitten) && distance(player, kitten) < 4.0) {
     const low = state.bond === 0;
     const snowbank = low ?
       [...snowbanks].sort((a, b) => distance(kitten, a) - distance(kitten, b)).find(bank => distance(kitten, bank) < 13) :
@@ -959,7 +1069,7 @@ function tasks() {
   }
   const high = upstairs(room, player.y);
   const curious = state.bond <= lowBond || state.mischiefLevel >= 60;
-  const houseMischief = elapsed >= state.calmUntil && room && cottageAt(kitten.x, kitten.z) === room &&
+  const houseMischief = elapsed >= state.calmUntil && room && roomAt(kitten) === room &&
     upstairs(room, kitten.y) === high && houseTasks.find(p => p.cottage === room && p.upstairs === high &&
       !state.houseDone.has(p.id) && !state.mischief.has(p.id) && distance(player, p) < (p.upstairs ? 3.1 : 1.75) + (curious ? 1.15 : 0) &&
       (p.upstairs || distance(kitten, p) < (curious ? 2.8 : 2)));
@@ -981,7 +1091,7 @@ function tasks() {
   if (state.called || elapsed < state.calmUntil) return;
   const target = places.find(p => p.task && !state.stopped.has(p.id) && !state.mischief.has(p.id) &&
     !state.invited.has(p.id) && room === p.cottage && !upstairs(room, player.y) &&
-    cottageAt(kitten.x, kitten.z) === p.cottage && !upstairs(room, kitten.y) && distance(player, p) < 6);
+    roomAt(kitten) === p.cottage && !upstairs(room, kitten.y) && distance(player, p) < 6);
   if (target) startChase(target);
 }
 
@@ -993,6 +1103,13 @@ function getAction() {
     startRunner(runnerPreview);
   } };
   const { player, kitten, snowHide } = state;
+  if (player.leap) return null;
+  if (player.climb?.perched) return { label: 'Climb down', run: () => offPerch(player, state.yaw) };
+  if (player.climb) return { label: 'Let go', run: () => letGo(player) };
+  if (player.aloft) {
+    const edge = edgeAhead(player, ...wayOf(player));
+    return edge && { label: 'Climb down', run: () => climbDown(player, edge) };
+  }
   const fork = activeFork(snowHide);
   if (fork) return snowHide.hidden && distance(player, fork) < 1.72 ?
     { label: 'Check footprints', run: () => showPanel('tracks') } : null;
@@ -1024,7 +1141,7 @@ function getAction() {
   if (state.chase) {
     return distance(player, kitten) <= chaseRange && Math.abs(player.y - kitten.y) < 1.05 ? { label: state.chase.point.icePrank ? 'Steady Tiger' : 'Nudge Tiger', run: () => finishChase(true) } : null;
   }
-  const room = cottageAt(player.x, player.z);
+  const room = roomAt(player);
   const warning = state.cleanupWarning;
   if (warning) {
     const { mess } = warning;
@@ -1087,7 +1204,7 @@ function villageErrandAction() {
   for (const errand of options) {
     const phase = state.errands[errand.id], spot = errandTarget(errand, phase);
     if (!spot || distance(player, spot) > 1.12 || Math.abs(player.y - spot.y) > .34 ||
-      spot.cottage && cottageAt(player.x, player.z) !== spot.cottage) continue;
+      spot.cottage && roomAt(player) !== spot.cottage) continue;
     const delivering = phase === 1;
     return { label: delivering ? errand.deliveryAction : errand.action, run() {
       const next = delivering || !errand.delivery ? 2 : 1;
@@ -1109,8 +1226,8 @@ function villageErrandAction() {
 
 function groomingAction() {
   const { player, kitten } = state;
-  if (state.groom || state.snowHide || state.runnerMode || state.houseEscort || !player.grounded ||
-      cottageAt(player.x, player.z) !== cottageAt(kitten.x, kitten.z) || distance(player, kitten) > 2.10 ||
+  if (state.groom || state.snowHide || state.runnerMode || state.houseEscort || !player.grounded || player.aloft || kitten.onTrail ||
+      roomAt(player) !== roomAt(kitten) || distance(player, kitten) > 2.10 ||
       Math.abs(player.y - kitten.y) > .42 || elapsed - lastGroom < 4.5) return null;
   return { label: state.snowyTiger ? 'Clean the snow off Tiger' : 'Groom Tiger', grooming: true, run: groomTiger };
 }
@@ -1133,7 +1250,7 @@ function groomTiger() {
   const sin = Math.sin(heading), cos = Math.cos(heading);
   const x = player.x - sin * 1.10, z = player.z - cos * 1.10;
   const y = landingHeightAt(x, z, player.y);
-  const room = cottageAt(player.x, player.z);
+  const room = roomAt(player);
   const approach = Math.abs(y - player.y) < .28 && cottageAt(x, z) === room &&
     [.33, .66, 1].every(f => walkable(kitten.x + (x - kitten.x) * f, kitten.z + (z - kitten.z) * f, .24, kitten.y));
   const sideYaw = [heading + Math.PI / 2, heading - Math.PI / 2].find(angle =>
@@ -1197,7 +1314,7 @@ function goalCopy(target, destination, meters) {
     const errand = errands.find(item => item.id === target.errand);
     const delivery = state.errands[target.errand] === 1;
     const title = delivery ? errand.deliveryAction : errand.action;
-    const room = cottageAt(state.player.x, state.player.z);
+    const room = roomAt(state.player);
     if (downstairsRoute) return [title, 'Take the stairs down first.'];
     if (upstairsRoute) return [title, 'Take the stairs up. ' + target.label + '.'];
     if (delivery && errand.id === 'card') {
@@ -1271,7 +1388,7 @@ function updateRunnerCue() {
 function nearbySearchItem(target) {
   const { player } = state;
   if (state.groom || state.run || state.houseEscort || state.snowHide) return null;
-  const room = cottageAt(player.x, player.z), high = upstairs(room, player.y);
+  const room = roomAt(player), high = upstairs(room, player.y);
   const near = point => point && distance(player, point) < 2.95 &&
     (point.cottage ?? undefined) === room && Math.abs(player.y - (point.y ?? floorAt(point.x, point.z))) < 1.30;
   if (target && (target.decoration || target.houseMess || target.errand || target.id === cheese.id || target.id?.startsWith('ornament-')) && near(target)) return target;
@@ -1346,7 +1463,7 @@ function updateHud() {
   const heading = (Math.round(-state.yaw * 180 / Math.PI) % 360 + 360) % 360;
   $('compass-label').textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(heading / 45) % 8] + ' ' + String(heading).padStart(3, '0') + '°';
   const nearest = [...places, home].find(point => distance(player, point) < 7);
-  const inside = cottageAt(player.x, player.z);
+  const inside = roomAt(player);
   const houseBanner = $('house-banner');
   if (inside && inside !== lastRoom) {
     if (houseBanner.textContent !== inside.name || elapsed > houseBannerUntil) houseBannerUntil = elapsed + 2.55;
@@ -1355,7 +1472,7 @@ function updateHud() {
   lastRoom = inside;
   houseBanner.hidden = !inside || elapsed >= houseBannerUntil;
   const inGarden = player.z < -12 && Math.abs(player.x) < 15;
-  $('location-label').textContent = (inside ? inside.name + (upstairs(inside, player.y) ? ' · Upstairs' : '') : null) ?? (isLakeIce(player.x, player.z) ? frozenLake.name : inGarden ? 'Snowdrop’s Garden' : nearest?.place || nearest?.name || 'Lantern Hollow');
+  $('location-label').textContent = (player.aloft ? 'Up high · ' + Math.round(player.y - floorAt(player.x, player.z)) + ' m' : inside ? inside.name + (upstairs(inside, player.y) ? ' · Upstairs' : '') : null) ?? (isLakeIce(player.x, player.z) ? frozenLake.name : inGarden ? 'Snowdrop’s Garden' : nearest?.place || nearest?.name || 'Lantern Hollow');
   const target = currentTarget();
   const house = target?.id === home.id ? cottageAt(home.x, home.z) : target?.cottage;
   let destination = state.run ? null : target;
@@ -1448,6 +1565,26 @@ function updateHud() {
   if (action) $('action-button').querySelector('span').textContent = action.label;
 }
 
+/** Marks the place a jump would take her to. */
+function showClimbHint() {
+  const marker = $('climb-marker'), choice = climbChoice(), spot = choice && world.project(choice.at, choice.kind === 'climb' ? .5 : .35);
+  marker.hidden = !spot;
+  const text = !choice ? 'Jump' : choice.kind === 'climb' ? 'Climb' : choice.target.faith ? 'Dive' : 'Leap';
+  if (climbHint !== text) {
+    climbHint = text;
+    $('touch-jump').textContent = text;
+    marker.querySelector('span').textContent = text;
+  }
+  if (!spot) return;
+  marker.style.left = spot.x + '%';
+  marker.style.top = spot.y + '%';
+  if (choice.kind === 'climb' && !state.climbTold) {
+    state.climbTold = true;
+    notify('Lila', 'Cats climb everything', touchDevice() ? 'Tap Climb at a wall, a tree or a lamp post. Push the stick up to go higher.' :
+      'Press Space at a wall, a tree or a lamp post. W and S go up and down, A and D sideways.');
+  }
+}
+
 function requestGameFrame() {
   if (playing && !document.hidden && !panel.open && frameRequest === null) frameRequest = requestAnimationFrame(step);
 }
@@ -1486,6 +1623,7 @@ function step(now) {
     advanceMood(tick);
   }
   world.render(state, elapsed, dt, reduced.matches, interval);
+  showClimbHint();
   hudTime += dt;
   if (hudTime >= .046) {
     hudTime = 0;
@@ -1508,7 +1646,7 @@ async function begin(event) {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=26');
+    const { createWorld } = await import('./world.js?v=27');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
