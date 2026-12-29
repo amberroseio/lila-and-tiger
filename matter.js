@@ -2,13 +2,14 @@ import * as THREE from './vendor/three.module.min.js';
 import { KINDS, WAYS } from './matter-kinds.js';
 import { picture } from './models.js';
 import { range } from './detail.js';
+import { effects } from './effects.js';
 
 // Physically based surfaces. The light that lies on a thing is in its colours already (see art/light.mjs). This works out what the relief
 // of its material does to that light, and what the material sends back: the sun as a highlight, the sky or the room as a sheen, each as
 // wide and as strong as its roughness and its metal make it.
 const SIZE = 512, SIDE = 4;
 export const matter = { fine: true, map: { value: null } };
-export const matterUniforms = { matterMap: matter.map, matterRange: range };
+export const matterUniforms = { matterMap: matter.map, matterRange: range, matterOn: effects.materials, roomsOn: effects.rooms };
 
 /** Reads the two pictures into one stack: slope aside, slope up, tone, roughness. */
 export async function loadMatter(lowPower, smooth = 1) {
@@ -46,14 +47,18 @@ const f = v => v.toFixed(4), table = (name, pick) => `const vec4 ${name}[${KINDS
 /** For the vertex shader: `kind` holds the material (4 bits), the way of the grain (4 bits) and a number of the piece (8 bits). */
 export const matterVertex = `
   attribute float kind;
-  varying float vKind, vPiece;
+  varying float vKind, vPiece, vShines;
   varying vec3 vWay;
   const vec3 WAYS[${WAYS.length}] = vec3[](${WAYS.map(w => `vec3(${w.map(f).join(', ')})`).join(', ')});
+  const float GRAIN[${KINDS.length}] = float[](${KINDS.map(k => k.grain ? '1.0' : '0.0').join(', ')});
   void readKind() {
     float own = mod(kind, 256.0);
     vKind = mod(own, 16.0);
     vWay = WAYS[int(own / 16.0 + 0.01)];
     vPiece = floor(kind / 256.0);
+    float way = floor(own / 16.0 + 0.01);
+    vShines = GRAIN[int(vKind)] > 0.5 ? 0.0 : way;
+    if (vShines > 0.5) vWay = WAYS[0];
   }`;
 
 /** Highlights and mirrors, for either kind of shader. */
@@ -77,11 +82,12 @@ export const matterFragment = () => `
   ${glintShader}
   precision highp sampler2DArray;
   uniform sampler2DArray matterMap;
-  uniform float matterRange;
+  uniform float matterRange, matterOn, roomsOn;
   ${table('LOOK', k => [k.scale, k.bump, k.tone, k.vary])}
   ${table('BODY', k => [k.rough, k.shine, k.metal, k.sheen])}
   /** The relief of a material at p, on a face that looks to n, with the grain along a. It bends n; back come tone and roughness, half each for none. */
   vec2 carve(int k, vec3 p, inout vec3 n, vec3 a, float piece, float much) {
+    much *= matterOn;
     if (much < 0.02) return vec2(0.5);
     vec4 look = LOOK[k];
     vec3 e = normalize(abs(a.y) < 0.9 ? cross(a, vec3(0.0, 1.0, 0.0)) : vec3(1.0, 0.0, 0.0)), g = cross(a, e);
@@ -123,10 +129,42 @@ export const matterFragment = () => `
  * (cosine, sine) turns a way back to the world. `open`: how much of the sun gets there.
  */
 export const matterBaked = room => `
-  vec3 matterLight(vec3 c, vec3 p, vec3 plain, vec3 a, float kind, float piece, float open, vec3 sunWay, vec3 look, vec2 turn, float away) {
+  /** Behind a lit window: walls, floor and ceiling where the eye's ray meets them, a lamp, and here and there a small tree. */
+  vec3 roomBehind(vec3 p, vec3 n, vec3 eye) {
+    vec3 t = normalize(cross(vec3(0.0, 1.0, 0.0), n)), big = vec3(2.7, 3.05, 2.6), d = vec3(-dot(eye, t), -eye.y, max(0.05, dot(eye, n)));
+    vec2 q = vec2(dot(p, t) + 40.0, p.y + 0.02), cell = floor(q / big.xy);
+    vec3 o = vec3(q - cell * big.xy, 0.0), k = (step(0.0, d) * big - o) / (abs(d) + 0.0001) * sign(d + 0.00001);
+    float own = fract(sin(dot(cell + floor(n.xz * 3.0 + 0.5) * 7.0, vec2(12.9898, 78.233))) * 43758.5453), far = min(k.x, min(k.y, k.z));
+    vec3 hit = o + d * far, lamp = vec3(mix(0.7, 2.0, own), 2.2, 1.5), c = mix(vec3(0.95, 0.62, 0.34), vec3(0.86, 0.50, 0.30), step(0.5, own));
+    if (k.y < k.x && k.y < k.z) c = d.y > 0.0 ? vec3(0.85, 0.66, 0.44) : vec3(0.42, 0.22, 0.10);
+    else if (k.z < k.x) {
+      // a picture on the far wall, and the boards below it
+      vec2 frame = abs(hit.xy - vec2(big.x - lamp.x, 1.72)) - vec2(0.34, 0.26);
+      c = mix(c, vec3(0.32, 0.17, 0.09), 1.0 - smoothstep(0.0, 0.03, max(frame.x, frame.y)));
+      c = mix(c, vec3(0.30, 0.42, 0.36), 1.0 - smoothstep(-0.07, -0.04, max(frame.x, frame.y)));
+      c *= hit.y < 0.95 ? 0.72 : 1.0;
+    }
+    vec3 to = lamp - hit;
+    c *= 0.34 + 1.9 / (0.75 + dot(to, to));
+    float near = dot(lamp - o, d) / dot(d, d), miss = length(o + d * near - lamp);
+    if (near < far + 0.3) c += vec3(1.0, 0.72, 0.36) * (1.6 * (1.0 - smoothstep(0.08, 0.13, miss)) + 0.25 * exp(-miss * 4.0));
+    if (own > 0.42) {
+      // the tree stands a step behind the glass
+      vec3 s = o + d * (0.9 / d.z);
+      float up = (s.y - 0.35) / 1.5, side = abs(s.x - (big.x - lamp.x)), bough = (1.0 - up) * 0.52 * (0.78 + 0.22 * fract(up * 5.0 + 0.2));
+      if (up > 0.0 && up < 1.0 && side < bough) {
+        vec2 g = fract(s.xy * 7.0) - 0.5;
+        c = vec3(0.05, 0.11, 0.06) + vec3(1.0, 0.62, 0.24) * (1.0 - smoothstep(0.08, 0.20, length(g + 0.2 * sin(floor(s.yx * 7.0) * 9.0)))) * 1.2;
+      }
+    }
+    return c;
+  }
+  vec3 matterLight(vec3 c, vec3 p, vec3 plain, vec3 a, float kind, float piece, float shines, float open, vec3 sunWay, vec3 look, vec2 turn, float away) {
     int k = int(kind + 0.5);
     float near = 1.0 - smoothstep(0.45, 1.0, away / (${room ? '18.0' : '42.0'} * clamp(matterRange, 0.15, 1.0)));
     if (k < 1 || dot(plain, plain) < 0.1) return c;
+    ${room ? '' : `if (shines > 1.5 && roomsOn > 0.0) c = mix(c, dot(c, vec3(0.4, 0.5, 0.1)) * 1.75 * roomBehind(p, normalize(plain), normalize(look)), roomsOn * (1.0 - smoothstep(26.0, 52.0, away)));`}
+    if (matterOn <= 0.0) return c;
     #ifndef FINE_MATTER
       // a small device works this out only for what is near
       if (near <= 0.0) return c;
@@ -167,5 +205,5 @@ export const matterBaked = room => `
     #ifndef FINE_MATTER
       lit = mix(c, lit, near);
     #endif
-    return lit;
+    return mix(c, lit, matterOn);
   }`;

@@ -86,9 +86,12 @@ export function bakedMaterial({ fog = true, sway = false, air = 1, room = false,
         vLookO = (cameraPosition - (stands * vec4(transformed, 1.0)).xyz) * turned / length(turned[0]);
         vTurn = normalize(vec2(turned[0].x, -turned[0].z));`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${passed}varying float vKind, vPiece;\nvarying vec3 vWay;\n${matterFragment()}\n${matterBaked(room)}`)
-      .replace('#include <opaque_fragment>', `outgoingLight = matterLight(outgoingLight, vAtO, vNormalO, vWay, vKind, vPiece, vOpen, vSunO, vLookO, vTurn, length(vLookO));
-        #include <opaque_fragment>`);
+      .replace('#include <common>', `#include <common>\n${passed}varying float vKind, vPiece, vShines;\nvarying vec3 vWay;\n${matterFragment()}\n${matterBaked(room)}`)
+      .replace('#include <opaque_fragment>', `outgoingLight = matterLight(outgoingLight, vAtO, vNormalO, vWay, vKind, vPiece, vShines, vOpen, vSunO, vLookO, vTurn, length(vLookO));
+        #include <opaque_fragment>
+        // for post.js: lamps glow, and so does whatever throws back more light than the picture can hold
+        float most = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
+        gl_FragColor.a = 1.0 - (vShines > 1.5 ? ${room ? '0.0' : '0.20'} : vShines > 0.5 ? 0.62 : clamp((most - 2.6) * 0.12, 0.0, 0.45));`);
   };
   material.customProgramCacheKey = () => `baked${sway}${air}${room}${surface}`;
   return material;

@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageBeeches, villageFirs, hollies, snowbanks } from './village.js?v=25';
+import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageBeeches, villageFirs, hollies, snowbanks } from './village.js?v=26';
 import { nearChasePath, stones as places } from './yard.js';
 import { pines } from './forest.js';
 import { noise } from './noise.js';
@@ -8,6 +8,8 @@ import { geometryOf, loadModel, picture, standing, thin } from './models.js';
 import { crownMaterial, leavesFor, makeGrass, whole } from './foliage.js';
 import { levelsOf, range } from './detail.js';
 import { snowLight } from './imprints.js';
+import { mirrored } from './mirror.js';
+import { SHINING } from './post.js';
 import { loadMatter, matterFragment, matterUniforms } from './matter.js';
 import { makeBlownThings, windShader, windUniforms } from './wind.js';
 
@@ -29,7 +31,7 @@ async function makeSky(scene) {
     side: THREE.BackSide, depthWrite: false, uniforms: { sky: { value: map }, moon: { value: moon } },
     vertexShader: `
       varying vec3 way;
-      void main() { way = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); }`,
+      void main() { way = position; gl_Position = (projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0)).xyww; gl_Position.z *= 0.99999; }`,
     fragmentShader: `
       varying vec3 way;
       uniform vec3 moon;
@@ -42,7 +44,7 @@ async function makeSky(scene) {
         float r = length(q), front = step(0.0, dot(d, moon));
         c += vec3(0.42, 0.40, 0.42) * exp(-r * 0.55) * 0.55 * front;
         c = mix(c, vec3(1.75, 1.62, 1.42) * (0.90 + 0.10 * lump(q * 1.3)), (1.0 - smoothstep(0.94, 1.03, r)) * front * 0.94);
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(c, 1.0 - clamp((max(c.r, c.g) - 1.05) * 0.5, 0.0, 0.5));
         ${TONE}
       }`
   }));
@@ -63,13 +65,14 @@ async function makeSky(scene) {
   geometry.setAttribute('position', new THREE.BufferAttribute(at, 3));
   geometry.setAttribute('size', new THREE.BufferAttribute(size, 1));
   const stars = new THREE.Points(geometry, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { clock },
+    ...SHINING, uniforms: { clock },
     vertexShader: `
       attribute float size;
       uniform float clock;
       varying float power;
       void main() {
-        gl_Position = projectionMatrix * viewMatrix * vec4(position * 230.0 + cameraPosition, 1.0);
+        gl_Position = (projectionMatrix * viewMatrix * vec4(position * 230.0 + cameraPosition, 1.0)).xyww;
+        gl_Position.z *= 0.99998;
         power = 0.75 + 0.25 * sin(clock * (1.0 + size) + position.x * 90.0);
         gl_PointSize = 2.4 + size * 2.2;
       }`,
@@ -78,7 +81,7 @@ async function makeSky(scene) {
       void main() {
         vec2 p = gl_PointCoord * 2.0 - 1.0;
         float d = max(0.0, 1.0 - length(p)), ray = max(0.0, 1.0 - 7.0 * abs(p.x * p.y)) * d;
-        gl_FragColor = vec4(vec3(1.0, 0.95, 0.86) * power * (d * d * 0.8 + ray * 0.35), 1.0);
+        gl_FragColor = vec4(vec3(1.0, 0.95, 0.86) * power * (d * d * 0.8 + ray * 0.35), 0.5 * d * d);
       }`
   }));
   stars.renderOrder = -19;
@@ -187,9 +190,9 @@ async function makeLake(scene, sky, { light: snowLight, grain }) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
   geometry.setIndex(index);
-  scene.add(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+  const ice_ = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     fog: true,
-    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: map }, sky: { value: sky }, light: { value: snowLight }, grain: { value: grain }, ...windUniforms, ...matterUniforms },
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), map: { value: map }, sky: { value: sky }, light: { value: snowLight }, grain: { value: grain }, ...windUniforms, ...matterUniforms, mirrorMap: mirrored.map, mirrorWay: mirrored.way, mirrorOn: mirrored.on },
     vertexShader: `
       varying vec3 vW;
       #include <fog_pars_vertex>
@@ -201,7 +204,9 @@ async function makeLake(scene, sky, { light: snowLight, grain }) {
       }`,
     fragmentShader: `
       varying vec3 vW;
-      uniform sampler2D map, light, grain;
+      uniform sampler2D map, light, grain, mirrorMap;
+      uniform mat4 mirrorWay;
+      uniform float mirrorOn;
       ${matterFragment()}
       ${skyLook}
       ${windShader}${stream}
@@ -221,15 +226,30 @@ async function makeLake(scene, sky, { light: snowLight, grain }) {
         float edge = 0.10 + 0.90 * pow(1.0 - max(0.0, -look.y), 4.0);
         // breath and old scratches make it dull in places
         float dull = clamp(0.10 + 0.45 * frost + 0.22 * skin.w, 0.08, 0.8);
-        vec3 c = mix(ice * falls * 1.15 + vec3(0.01, 0.03, 0.06), skyTo(r), edge * (1.0 - 0.72 * frost) * (1.0 - 0.35 * dull));
+        vec3 around = skyTo(r);
+        if (mirrorOn > 0.0) {
+          vec4 q = mirrorWay * vec4(vW, 1.0);
+          vec2 m = q.xy / q.w + n.xz * vec2(0.55, 0.9) * 0.35;
+          // dull ice spreads what it mirrors, most of all up and down
+          vec3 sum = vec3(0.0);
+          for (int i = 0; i < 6; i++) { float a = float(i) - 2.5; sum += texture2D(mirrorMap, m + vec2(0.0012 * sin(a * 5.0), 0.0040 * a) * (0.35 + 2.6 * dull)).rgb; }
+          sum = pow(sum / 6.0, vec3(2.2));
+          // back from the colours of the screen to light
+          sum = min(vec3(4.0), sum * 1.05 / (1.12 - sum));
+          around = mix(around, sum, mirrorOn);
+          edge = max(edge, 0.30 * mirrorOn);
+        }
+        vec3 c = mix(ice * falls * 1.15 + vec3(0.01, 0.03, 0.06), around, edge * (1.0 - 0.72 * frost) * (1.0 - 0.35 * dull));
         c += vec3(2.55, 1.52, 0.86) * smoothstep(0.5, 1.1, falls.r) * glint(n, -look, vec3(${SUN.x.toFixed(4)}, ${SUN.y.toFixed(4)}, ${SUN.z.toFixed(4)}), dull, 0.04);
         c = mix(c, falls * 0.95 + 0.08, 0.62 * stream(vW.xz, grain) * exp(-length(vW - cameraPosition) * 0.03));
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(c, 1.0 - clamp((max(c.r, c.g) - 1.5) * 0.16, 0.0, 0.4));
         #include <fog_fragment>
         ${TONE}
       }`
-  })));
+  }));
+  scene.add(ice_);
   scene.add(await standing('shore', bakedMaterial()));
+  return ice_;
 }
 
 /** Evergreens, beeches and hollies. Near, a tree has every needle or leaf; then its boughs; then lighter copies of them; far off, a simple fir. */
@@ -326,7 +346,7 @@ export function addHalos(scene, list) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap(l => l.slice(0, 3)), 3));
   geometry.setAttribute('size', new THREE.Float32BufferAttribute(list.map(l => l[3]), 1));
   const halos = new THREE.Points(geometry, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { map: { value: softDot() }, clock, tall: { value: 700 } },
+    ...SHINING, uniforms: { map: { value: softDot() }, clock, tall: { value: 700 } },
     vertexShader: `
       attribute float size;
       uniform float clock, tall;
@@ -343,7 +363,7 @@ export function addHalos(scene, list) {
       varying float power;
       void main() {
         float a = texture2D(map, gl_PointCoord).a;
-        gl_FragColor = vec4(vec3(1.0, 0.55, 0.20) * a * a * 0.62 * power, 1.0);
+        gl_FragColor = vec4(vec3(1.0, 0.55, 0.20) * a * a * 0.50 * power, 0.0);
       }`
   }));
   scene.add(halos);
@@ -374,8 +394,10 @@ export function makeSnowfall(scene, lowPower) {
         vec4 v = viewMatrix * vec4(p + cameraPosition, 1.0);
         gl_Position = projectionMatrix * v;
         float d = length(v.xyz);
-        power = smoothstep(0.6, 2.2, d) * (1.0 - smoothstep(11.0, 15.0, d)) * 0.85;
-        gl_PointSize = clamp((0.030 + 0.045 * kind.z) * tall * projectionMatrix[1][1] * 0.5 / d, 1.5, 22.0);
+        // a few come close to the eye, too near to be sharp
+        float close = step(0.985, kind.z) * (1.0 - smoothstep(1.4, 3.4, d));
+        power = mix(smoothstep(0.6, 2.2, d) * (1.0 - smoothstep(11.0, 15.0, d)) * 0.85, 0.30 * smoothstep(0.35, 0.9, d), close);
+        gl_PointSize = clamp((0.030 + 0.045 * kind.z) * tall * projectionMatrix[1][1] * 0.5 / d * (1.0 + 1.6 * close), 1.5, mix(22.0, 90.0, close));
       }`,
     fragmentShader: `
       uniform sampler2D map;
@@ -454,9 +476,9 @@ export function makePuffs(scene, count = 150) {
 
 export async function makeLandscape(scene, lowPower, detail) {
   const [sky, light] = await Promise.all([makeSky(scene), makeGround(scene, lowPower)]);
-  const [trees] = await Promise.all([plantTrees(scene, lowPower, detail), makeLake(scene, sky, light), plantHills(scene, lowPower, detail), plantStones(scene, detail)]);
+  const [trees, ice] = await Promise.all([plantTrees(scene, lowPower, detail), makeLake(scene, sky, light), plantHills(scene, lowPower, detail), plantStones(scene, detail)]);
   const post = await loadModel('lantern');
   detail.crowd(scene, lampPosts.map(([x, z]) => ({ x, y: floorAt(x, z), z, size: 1, matrix: new THREE.Matrix4().makeTranslation(x, floorAt(x, z), z) })), levelsOf(geometryOf(post.parts[0])), bakedMaterial(), { r: 2.6 });
   const grass = makeGrass(scene, lowPower, (x, z) => nearChasePath(x, z, 1.55)), blown = makeBlownThings(scene, lowPower, softDot());
-  return { trees, grass, blown };
+  return { trees, grass, blown, ice };
 }

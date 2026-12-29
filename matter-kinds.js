@@ -35,6 +35,8 @@ export function kindOf(name) {
 const turned = (list, a, b) => list.map(d => { const v = [0, 0, 0]; v[a] = Math.cos(d * Math.PI / 180); v[b] = Math.sin(d * Math.PI / 180); return v; });
 /** The ways along which a grain can run, as numbers from 0. The first one, straight up, is also that of all things without a grain. */
 export const WAYS = [[0, 1, 0], [1, 0, 0], [0, 0, 1], ...turned([30, 45, 60, 120, 135, 150], 0, 1), ...turned([30, 45, 60, 120, 135, 150], 2, 1), [Math.SQRT1_2, 0, Math.SQRT1_2]];
+/** What has no grain has its number free for something else: this one gives light, and behind this one lies a room with a lamp. */
+export const SHINES = 1, WINDOW = 2;
 export function wayOf(v) {
   let best = 0, most = -1;
   WAYS.forEach((w, i) => { const d = Math.abs(w[0] * v[0] + w[1] * v[1] + w[2] * v[2]); if (d > most + 1e-4) { most = d; best = i; } });

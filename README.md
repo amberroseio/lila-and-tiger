@@ -24,6 +24,10 @@ Needles, leaves and grass (`foliage.js`) grow near the camera and thin out with 
 
 Every surface is physically based. `matter-kinds.js` lists fifteen materials with their roughness, metal and sheen, `art/matter.mjs` draws the relief, tone and roughness of each, and `matter.js` lets the sun, the sky or the room fall on them. A model carries the material of every corner, chosen by the name of its part. On a tablet this reaches only the things nearby.
 
+On a device with the power for it, `post.js` finishes each frame: smooth edges, glow around lamps, rays of the low sun, soft shade in corners and balanced colours. `mirror.js` draws the village once more for the ice. Lit windows show a room behind the glass.
+
+Every costly effect has a switch in `effects.js`, and the game works the switches by itself. When frames take too long it turns off one effect after the other, then shortens the distances, then lowers the resolution. When there is time to spare it brings them back, and does not try again what made it slow. A new costly effect needs a place in that list, and must cost nothing while its `value` is 0.
+
 What stays in place has its shadow in `assets/snow.jpg`. Place new things in `yard.js`, so that the game and `art/ground.mjs` both know them. What moves or comes and goes throws its shadow through `shadows.js`. `spray.js` holds the snow that flies when a cat runs through a mound.
 
 The scripts need Node 22 or later and nothing else. Run the ones whose models you changed:

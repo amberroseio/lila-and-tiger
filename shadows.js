@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { floorAt } from './village.js?v=25';
+import { floorAt } from './village.js?v=26';
 import { SUN, shadeAt, shadowMaterial } from './light.js';
 
 // What stays in place all through the game has its shadow in the snow picture. These are for what moves, or comes and goes.
