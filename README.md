@@ -20,7 +20,7 @@ Run locally with `python3 -m http.server 8000 --bind 127.0.0.1` and open [localh
 
 There are no shadow maps and no lights to work out while you play. A set of Node scripts in `art/` models the cats, cottages, trees and snow, works out the evening sun, the lamps and the soft shade once, and writes the result to `assets/`. The game then only draws it, which is what keeps it smooth on a tablet without WebGPU. Every model has lighter copies, made as the game loads; `detail.js` picks one by its size on the screen.
 
-Needles, leaves and grass (`foliage.js`) grow near the camera and thin out with distance. One wind (`wind.js`) moves them all, along with loose leaves, drifting snow and chimney smoke; it stops when the system asks for reduced motion. Footprints (`imprints.js`) are normal and depth maps that light the snow again, so they read as dents.
+Needles, leaves and grass (`foliage.js`) grow near the camera and thin out with distance. `detail.js` holds one range for all these distances: the game shortens it by itself on a device that cannot keep up, and lengthens it again when it can. One wind (`wind.js`) moves them all, along with loose leaves, drifting snow and chimney smoke; it stops when the system asks for reduced motion. Footprints (`imprints.js`) are normal and depth maps that light the snow again, so they read as dents.
 
 The scripts need Node 22 or later and nothing else. Run the ones whose models you changed:
 

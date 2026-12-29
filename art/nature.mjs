@@ -104,13 +104,6 @@ make('pine', (m) => {
     for (let k = 0; k < sides * 2; k++) { const A = e[k], B = e[(k + 1) % e.length], cover = R.of(0.50, 0.80), mid = (P) => add(mul(P, cover), mul(up, 1 - cover)), nn = unit([(A[0] + B[0]) / 2, r * 0.8, (A[2] + B[2]) / 2]), d = hex(0x1b3731), l = hex(0x33584a), c = blend(SHADE, SNOW, R.of(0.4, 1)); g.tri(B, A, mid(A), d, d, l, nn); g.tri(B, mid(A), mid(B), d, l, l, nn); s.tri(mid(B), mid(A), up, c, c, c, unit([nn[0], 1.2, nn[2]])); } }
   K.save(m, { far: 3, gain: 1.05 });
 });
-// the same tree for the far hills: three tiers of five sides
-make('pine_far', (m) => {
-  const R = dice(77), g = m.stuff('needles', { rough: 0.9 }), s = m.stuff('snow', { rough: 0.9 }), tall = 8;
-  for (let t = 0; t < 3; t++) { const y0 = tall * (0.07 + 0.80 * t / 3), h = tall * (0.44 - 0.03 * t), r = tall * 0.215 * (1 - t / 3) ** 0.9 + 0.12, up = [0, y0 + h, 0], e = Array.from({ length: 5 }, (_, k) => { const b = t * 1.3 + k / 5 * TAU, rr = r * R.of(0.88, 1.12); return [cos(b) * rr, y0 - r * 0.15 + R.of(-0.1, 0.1), sin(b) * rr]; });
-    for (let k = 0; k < 5; k++) { const A = e[k], B = e[(k + 1) % 5], cover = 0.64, low = (P) => add(mul(P, cover), mul(up, 1 - cover)), nn = unit([(A[0] + B[0]) / 2, r * 0.8, (A[2] + B[2]) / 2]), d = hex(0x1b3731), l = hex(0x33584a), c = blend(SHADE, SNOW, 0.7); g.tri(B, A, low(A), d, d, l, nn); g.tri(B, low(A), low(B), d, l, l, nn); s.tri(low(B), low(A), up, c, c, c, unit([nn[0], 1.2, nn[2]])); } }
-  K.save(m, { far: 3, gain: 1.05 });
-});
 if (!want.length || want.includes('pine')) {
   const R = dice(4321), rows = []; for (let i = 0; i < 4000 && rows.length < 300; i++) { const a = R.of(0, TAU), far = 48.8 + 52 * R() ** 1.4, q = max(abs(cos(a)), abs(sin(a))), x = cos(a) / q * far, z = sin(a) / q * far; if (billows(x * 0.06, z * 0.06, 6, 3) < 0.42 || rows.some(([X, , Z]) => hypot(X - x, Z - z) < 2.6)) continue; rows.push([x, landAt(x, z) - 0.3, z, R.of(0.72, 1.5), R.of(0, TAU)]); }
   fs.writeFileSync('forest.js', `// Where the pines on the hills stand: x, y, z, size, turn. Written by art/nature.mjs from the same land.\nexport const pines = [\n${rows.map((r) => `  [${r.map((v) => +v.toFixed(2)).join(', ')}]`).join(',\n')}\n];\n`);
