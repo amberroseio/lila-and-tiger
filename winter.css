@@ -9,9 +9,9 @@
 .intro p{max-width:330px}
 .action{position:absolute;bottom:27px;left:50%;transform:translateX(-50%);min-height:40px;gap:8px;white-space:nowrap;padding:7px 12px}
 .action span{font-size:13px}
-.mini,dialog,.toast{background:#182631f2}
+dialog,.toast{background:#182631f2}
 .landmark,.journal-card{background:#213544;border-color:#425767}
-.field-map,.mini canvas{background:#293b4b}
+.field-map{background:#293b4b}
 .journal-card{padding:14px;min-height:100px}
 .journal-card h3{font-size:23px}
 .journal-card .card-location{color:var(--accent);margin:2px 0;font:10px var(--mono)}
@@ -83,7 +83,7 @@
 .runner-cue span{margin-top:5px;color:#edf8fa;font:640 clamp(12px,1.6vw,16px)/1.2 var(--sans)}
 .touch-layout .runner-cue{top:max(86px,25%)}
 .runner-active [data-move="ShiftLeft"]{display:none}
-.edge-arrow{position:absolute;z-index:1;width:38px;height:46px;background:#ffd585;
+.edge-arrow{position:absolute;z-index:0;width:38px;height:46px;background:#ffd585;
   clip-path:polygon(50% 0,100% 74%,63% 64%,63% 100%,37% 100%,37% 64%,0 74%);pointer-events:none}
 .action{min-height:50px;padding:8px 17px;border-radius:12px}
 .action span{font-size:clamp(14px,2vw,18px)}
@@ -226,8 +226,29 @@
 .touch-layout .route-hint:not([hidden]) ~ .toast:not(.mission-complete){top:155px}
 
 .dig-progress:not([hidden]) ~ .action{min-width:106px;justify-content:center}
+
+.mini{
+  --mini-size:176px;position:absolute;right:26px;bottom:34px;width:var(--mini-size);height:var(--mini-size);padding:0;
+  border:0;border-radius:50%;background:#c3cfe6;
+  box-shadow:0 0 0 3px #f6dfb0,0 0 0 7px #26345c,0 0 0 8.5px #f6dfb070,0 10px 26px 6px #0c143399
+}
+.mini canvas{display:block;width:100%;height:100%;border-radius:50%}
+.mini:hover{box-shadow:0 0 0 3px #ffefc4,0 0 0 7px #34467a,0 0 0 9px #ffe28a,0 10px 28px 7px #0c1433b0}
+.mini-north,.mini-open{position:absolute;left:50%;transform:translateX(-50%);background:#26345c;color:#fff1d3;border:2px solid #f6dfb0;font-weight:700;line-height:1}
+.mini-north{top:-15px;width:25px;height:25px;border-radius:50%;display:grid;place-items:center;font-size:12px}
+.mini-open{bottom:-17px;border-radius:14px;padding:5px 11px 5px 6px;font-size:12px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+@media(pointer:coarse){.mini-open kbd{display:none}.mini-open{padding-left:11px}}
+@media(max-width:660px){.mini{--mini-size:112px;right:16px;bottom:30px}}
+@media(max-height:550px){.mini{--mini-size:124px}}
+/* wide enough for the buttons to fit between the stick and Jump, so that they do not cover Lila */
+@media(min-width:760px){.touch-layout .context-actions{bottom:calc(var(--dock-bottom) + 24px);width:min(480px,calc(100% - var(--stick-size) * 2 - var(--dock-gap) * 2 - 22px))}}
+/* small words over bright snow need a dark ground */
+.compass{padding:6px 12px 3px;border-radius:14px;background:#1a2747b8;text-shadow:none}
+.location-label{padding:5px 11px;border-radius:14px;background:#1a2747b8;text-shadow:none}
+.route-hint:not([hidden]) ~ .toast:not(.mission-complete){top:156px}
+.touch-layout .route-hint:not([hidden]) ~ .toast:not(.mission-complete){top:155px}
 .track-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-block:12px}
-.track-choice.landmark{min-height:109px;justify-content:center;flex-direction:column;align-items:center;gap:6px;padding:7px 4px}
+.track-choice.landmark{display:flex;min-height:109px;justify-content:center;flex-direction:column;align-items:center;gap:6px;padding:7px 4px}
 .track-choice:disabled{opacity:.51}
 .track-choice canvas{width:53px;height:53px}
 .track-sample{width:42px;height:42px;vertical-align:middle;margin-inline-end:7px}

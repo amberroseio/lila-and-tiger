@@ -1,9 +1,9 @@
-import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, cottageSpace, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=15';
-import { activeFork, createTrackForks, makeTrackStamp } from './footprints.js?v=21';
-import { drawMap, mapTargets, pickTarget } from './map.js?v=21';
+import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, cottageSpace, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=24';
+import { activeFork, createTrackForks, makeTrackStamp } from './footprints.js?v=24';
+import { drawMap, mapReady, mapTargets, pickTarget } from './map.js?v=24';
 import { courses, createRun, runnerTurn, runnerJump, jumpHeight, sampleCourse, sampleSegment, advanceRun } from './runner-course.js?v=13';
 import { playSound, prepareSounds, soundEnabled, toggleSound } from './game-sound.js?v=14';
-import { steerOnIce } from './ice-motion.js';
+import { steerOnIce } from './ice-motion.js?v=24';
 
 const $ = id => document.getElementById(id);
 const panel = $('panel'), body = $('panel-body'), stage = $('stage'), scene = $('scene');
@@ -174,6 +174,11 @@ function progress(force = true) {
     scared: state.scared.size, collected: state.collected.size };
 }
 
+mapReady.then(() => {
+  if (!$('mini-button').hidden) progress();
+  if (body.querySelector('.field-map')) populateMap();
+});
+
 function setTarget(mark) {
   selected = mark;
   populateMap();
@@ -276,7 +281,7 @@ function populateJournal() {
 function populateHelp() {
   const rows = [
     ['W A S D / ↑ ↓', 'Walk. On a touchscreen, drag the thumbstick to move.'],
-    ['Mouse / ← →', 'Turn with the arrow keys or drag the view. Click the scene to use mouse-look, then press Esc to release it. On touchscreens, drag the scene outside the thumbstick.'],
+    ['Mouse / ← →', 'Move the mouse to look around. Click the scene to look all the way round. A click then does what the button on the screen offers. Press Esc to free the mouse. You can also drag the view or turn with the arrow keys. On touchscreens, drag the scene outside the thumbstick.'],
     ['Shift / Run button', 'Sprint after Tiger or escape the dogs.'],
     ['Space / Jump button', 'Jump onto furniture such as the cottage sofas and tables.'],
     ['G / Groom Tiger', 'Get close to groom Tiger, distract him from mischief, or clean snow off him.'],
@@ -437,6 +442,13 @@ function approach(cat, point, speed, dt, padding = .27) {
   return covered;
 }
 
+/** Tiger gathers speed and loses it; he doesn't switch between two paces. */
+let tigerSpeed = 0;
+function tigerPace(wanted, dt) {
+  tigerSpeed += (wanted - tigerSpeed) * (1 - Math.exp(-dt * (wanted > tigerSpeed ? 6 : 9)));
+  return tigerSpeed;
+}
+
 function advanceLila(dt) {
   const { player } = state;
   const turning = Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'));
@@ -453,6 +465,7 @@ function advanceLila(dt) {
   const sin = Math.sin(state.yaw), cos = Math.cos(state.yaw);
   steerOnIce(player, (side * cos - front * sin) * scale, (-side * sin - front * cos) * scale, isLakeIce(x, z), dt);
   move(player, player.vx * dt, player.vz * dt, .34, Math.max(previousY, nextY));
+  if (player.moving || turning) state.restYaw = state.yaw;
   if (player.x === x) player.vx = 0;
   if (player.z === z) player.vz = 0;
   const room = cottageAt(player.x, player.z);
@@ -470,7 +483,7 @@ function advanceLila(dt) {
     player.y = nextY;
     player.jumpVelocity -= 14.4 * dt;
   }
-  if (!player.moving && (turning || drag || document.pointerLockElement)) player.facing += Math.atan2(Math.sin(state.yaw - player.facing), Math.cos(state.yaw - player.facing)) * Math.min(1, dt * 15);
+  if (!player.moving && turning) player.facing += Math.atan2(Math.sin(state.yaw - player.facing), Math.cos(state.yaw - player.facing)) * Math.min(1, dt * 15);
   if (!visitedIce && isLakeIce(player.x, player.z)) {
     visitedIce = true;
     notify('Frozen Lake', 'You’re on ice!', 'Let go to glide, or steer against the slide to slow down.');
@@ -663,7 +676,8 @@ function advanceTiger(dt) {
   if (target && player.grounded && !player.moving && gap < 2.7 && kittenRoom === playerRoom &&
       sameFloor && Math.abs(kitten.y - player.y) < .6) {
     // Give Tiger a visible spot next to Lila when they stop.
-    const angle = state.yaw;
+    // Looking around must not send him round her: the spot stays where it was when she stopped.
+    const angle = state.restYaw ?? state.yaw;
     const sin = Math.sin(angle), cos = Math.cos(angle);
     const side = (kitten.x - player.x) * cos - (kitten.z - player.z) * sin < 0 ? -1 : 1;
     const x = player.x + 1.12 * side * cos + .58 * sin;
@@ -671,7 +685,15 @@ function advanceTiger(dt) {
     if (cottageAt(x, z) === playerRoom && [.35, .7, 1].every(f =>
       walkable(kitten.x + (x - kitten.x) * f, kitten.z + (z - kitten.z) * f, .27, kitten.y))) {
       kitten.moving = false;
-      if (distance(kitten, { x, z }) > .16) approach(kitten, { x, z }, 3.6, dt);
+      const left = distance(kitten, { x, z });
+      // He slows down before the spot, and once there he stays until it is clearly somewhere else.
+      if (left > (kitten.settled ? .5 : .12)) {
+        kitten.settled = false;
+        approach(kitten, { x, z }, tigerPace(Math.min(4.2, .5 + left * 3.2), dt), dt);
+      } else {
+        kitten.settled = true;
+        tigerSpeed = 0;
+      }
       tigerBlockedTime = 0;
       return;
     }
@@ -680,8 +702,10 @@ function advanceTiger(dt) {
       Math.abs(kitten.y - target.y) < 1.32)) {
     kitten.moving = false;
     tigerBlockedTime = 0;
+    tigerSpeed *= Math.exp(-dt * 8);
     return;
   }
+  kitten.settled = false;
   const direct = sameFloor && Math.abs(kitten.y - target.y) < .52 && gap < 4.4 &&
     [.125, .25, .375, .5, .625, .75, .875, 1].every(f =>
       walkable(kitten.x + (target.x - kitten.x) * f, kitten.z + (target.z - kitten.z) * f, .27, kitten.y));
@@ -694,7 +718,7 @@ function advanceTiger(dt) {
       break;
     }
   }
-  const speed = gap > 3.3 ? 9.5 : 5.5;
+  const speed = tigerPace(Math.min(9.5, 3.2 + Math.max(0, gap - 1.3) * 2.6), dt);
   const pace = direct ? Math.min(speed, Math.max(0, distance(kitten, target) - 1.3) / dt) : speed;
   const covered = approach(kitten, direct ? target : trail[0] ?? target, pace, dt);
   tigerBlockedTime = covered < dt * .48 ? tigerBlockedTime + dt : 0;
@@ -1043,7 +1067,7 @@ function groomTiger() {
   const { player, kitten } = state;
   const heading = Math.atan2(player.x - kitten.x, player.z - kitten.z);
   const sin = Math.sin(heading), cos = Math.cos(heading);
-  const x = player.x - sin * 1.28, z = player.z - cos * 1.28;
+  const x = player.x - sin * 1.10, z = player.z - cos * 1.10;
   const y = landingHeightAt(x, z, player.y);
   const room = cottageAt(player.x, player.z);
   const approach = Math.abs(y - player.y) < .28 && cottageAt(x, z) === room &&
@@ -1323,8 +1347,10 @@ function updateHud() {
     if (!edge.hidden) {
       const side = Math.sin(angle), vertical = -Math.cos(angle);
       const scale = 1 / Math.max(Math.abs(side), Math.abs(vertical));
-      edge.style.left = 50 + side * scale * 42 + '%';
-      edge.style.top = 48 + vertical * scale * 24 + '%';
+      const across = 50 + side * scale * 42, down = 48 + vertical * scale * 24;
+      edge.style.left = across + '%';
+      // the round map has the lower right corner
+      edge.style.top = (across > 70 ? Math.min(down, 55) : down) + '%';
       edge.style.transform = 'translate(-50%, -50%) rotate(' + angle + 'rad)';
     }
   }
@@ -1409,7 +1435,8 @@ function step(now) {
   requestGameFrame();
 }
 
-async function begin() {
+async function begin(event) {
+  mouseLook = event?.pointerType === 'mouse';
   const button = $('start-button');
   if (playing || button.disabled) return;
   button.disabled = true;
@@ -1417,7 +1444,7 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=22');
+    const { createWorld } = await import('./world.js?v=24');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
@@ -1431,12 +1458,13 @@ async function begin() {
       startRunner(runnerPreview);
     }
     requestGameFrame();
+    if (mouseLook) holdMouse();
     if (!runnerPreview && !state.finished) notify('Christmas Eve', 'Marley is getting supper ready',
       touchDevice() ? 'Drag the left stick to move. Swipe the snowy scene to look around.' :
-        'Use W, A, S, D to move and drag the scene to look around.');
+        'Use W, A, S, D to move and the mouse to look around. Click the scene to look all the way round; Esc frees the mouse.');
   } catch (error) {
     console.error(error);
-    $('load-error').textContent = 'The village could not open. Try a browser with WebGL 2 enabled.';
+    $('load-error').textContent = 'The village could not open. Check your connection and try again, or use a browser with WebGL 2.';
     $('load-error').hidden = false;
     button.firstChild.textContent = 'Try again ';
     button.disabled = false;
@@ -1476,6 +1504,7 @@ panel.addEventListener('close', () => {
   lastFrame = null;
   hudTime = 1;
   requestGameFrame();
+  if (mouseLook) holdMouse();
 });
 function syncTouchLayout() {
   const touch = touchDevice();
@@ -1540,17 +1569,38 @@ document.addEventListener('visibilitychange', () => {
 scene.addEventListener('pointerdown', event => {
   if (!playing || panel.open || portrait || state.groom || document.pointerLockElement || event.button !== 0) return;
   drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
+  mouseLook = event.pointerType === 'mouse';
+  hover = null;
   scene.setPointerCapture(event.pointerId);
 });
 scene.addEventListener('pointermove', event => {
+  if (event.pointerType === 'mouse' && !document.pointerLockElement && !drag) {
+    // Without a click the view follows the mouse too, as far as the edge of the scene.
+    const from = hover;
+    hover = { x: event.clientX, y: event.clientY };
+    if (from && playing && !panel.open && !portrait && !state.run && !state.groom) look((hover.x - from.x) * .0040, (hover.y - from.y) * .0024);
+    return;
+  }
   if (drag?.id !== event.pointerId || state.run) return;
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-  state.yaw -= dx * (event.pointerType === 'touch' ? .009 : .0065);
-  state.pitch = Math.max(-.24, Math.min(.40, state.pitch + dy * .003));
+  look(dx * (event.pointerType === 'touch' ? .009 : .0065), dy * .003);
   drag.x = event.clientX;
   drag.y = event.clientY;
   drag.travel += Math.abs(dx) + Math.abs(dy);
 });
+/** Turn the view. She stays as she stands and only looks along; she turns when she walks off. */
+function look(aside, down) {
+  state.yaw -= aside;
+  state.pitch = Math.max(-.50, Math.min(.62, state.pitch + down));
+  state.lookedAt = elapsed;
+}
+/** Tie the mouse to the view, so that moving it looks around. A browser may refuse until the next click. */
+let mouseLook = false, hover = null;
+scene.addEventListener('pointerleave', () => { hover = null; });
+function holdMouse() {
+  if (!playing || panel.open || portrait || state.run || document.pointerLockElement || touchDevice()) return;
+  try { scene.requestPointerLock?.()?.catch(() => {}); } catch { /* Dragging also works without pointer lock. */ }
+}
 function tapCat(x, y) {
   const cat = world.pickCat(x, y);
   if (!cat) return false;
@@ -1562,7 +1612,8 @@ function tapCat(x, y) {
 scene.addEventListener('pointerup', event => {
   if (!playing || panel.open || portrait || event.button !== 0) return;
   if (document.pointerLockElement === scene) {
-    tapCat(.5, .5);
+    // The pointer is hidden and her head is in the middle, so a click does what the button offers.
+    interact();
     return;
   }
   if (drag?.id !== event.pointerId) return;
@@ -1580,14 +1631,13 @@ scene.addEventListener('pointerup', event => {
   const rect = scene.getBoundingClientRect();
   const x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
   if (tapCat(x, y)) return;
-  if (event.pointerType === 'mouse') {
-    try { scene.requestPointerLock?.()?.catch(() => {}); } catch { /* Dragging also works without pointer lock. */ }
-  }
+  if (event.pointerType === 'mouse') holdMouse();
 });
 document.addEventListener('mousemove', event => {
   if (document.pointerLockElement !== scene || panel.open) return;
-  state.yaw -= event.movementX * .0047;
-  state.pitch = Math.max(-.24, Math.min(.40, state.pitch + event.movementY * .003));
+  // Some browsers report one wild jump now and then.
+  const near = v => Math.max(-160, Math.min(160, v));
+  look(near(event.movementX) * .0032, near(event.movementY) * .0021);
 });
 scene.addEventListener('pointercancel', () => { drag = null; });
 function resetThumbstick() {
