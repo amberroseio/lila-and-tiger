@@ -846,7 +846,7 @@ function getAction() {
   } };
   const { player, kitten, snowHide } = state;
   if (snowHide?.hidden && distance(player, snowHide.bank) < 2.05) {
-    return { label: 'Dig! ' + snowHide.scoops + ' / ' + digGoal, run() {
+    return { label: 'Dig!', run() {
       if (elapsed - (snowHide.lastDig ?? -1) < .065) return;
       snowHide.lastDig = elapsed;
       snowHide.scoops++;
@@ -1335,7 +1335,7 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=17');
+    const { createWorld } = await import('./world.js?v=19');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;

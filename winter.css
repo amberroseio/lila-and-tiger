@@ -224,3 +224,5 @@
 
 .touch-layout .dig-progress{bottom:calc(100% + 9px)}
 .touch-layout .route-hint:not([hidden]) ~ .toast:not(.mission-complete){top:155px}
+
+.dig-progress:not([hidden]) ~ .action{min-width:106px;justify-content:center}
