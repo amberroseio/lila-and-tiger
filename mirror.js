@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { frozenLake } from './village.js?v=27';
+import { frozenLake } from './village.js?v=28';
 import { screenTarget } from './post.js';
 
 // What the ice mirrors: the village once more, seen from under the ice, half as fine as the picture itself.

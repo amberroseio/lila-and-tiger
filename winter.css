@@ -261,3 +261,4 @@ dialog,.toast{background:#182631f2}
 .climb-marker[hidden]{display:none}
 .climb-marker::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:6px solid transparent;border-top-color:#ffe1a6;border-bottom:0}
 .touch-layout .climb-marker kbd,.climb-marker i{display:none}
+.headset-button{background:#f3c27c;color:#22180c;border-radius:9px;font-weight:700}

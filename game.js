@@ -1,9 +1,10 @@
-import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, cottageSpace, floorAt, landingHeightAt, roomAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=27';
-import { activeFork, createTrackForks, makeTrackStamp } from './footprints.js?v=27';
-import { drawMap, mapReady, mapTargets, pickTarget } from './map.js?v=27';
+import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, cottageSpace, floorAt, landingHeightAt, roomAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=28';
+import { activeFork, createTrackForks, makeTrackStamp } from './footprints.js?v=28';
+import { drawMap, mapReady, mapTargets, pickTarget } from './map.js?v=28';
 import { courses, createRun, runnerTurn, runnerJump, jumpHeight, sampleCourse, sampleSegment, advanceRun } from './runner-course.js?v=13';
 import { playSound, prepareSounds, soundEnabled, toggleSound } from './game-sound.js?v=14';
-import { steerOnIce } from './ice-motion.js?v=27';
+import { headsetHere } from './headset-here.js';
+import { steerOnIce } from './ice-motion.js?v=28';
 import { advanceClimb, board, climbDown, edgeAhead, faceAhead, grab, isAloft, keepOut, leapAhead, leapTo, letGo, makeTrail, mayStep, offPerch, scramble, starCount, stars } from './climb.js';
 
 const $ = id => document.getElementById(id);
@@ -293,6 +294,7 @@ function populateHelp() {
     ['Leaping', 'High up, look at a chimney, a treetop or a snowbank. When the mark appears, jump takes you there. The strings of lights are paths: walk onto one from a roof or a treetop.'],
     ['G / Groom Tiger', 'Get close to groom Tiger, distract him from mischief, or clean snow off him.'],
     ['E / tap action', 'Nudge Tiger away up close, tidy his messes, invite a friend, or pick up an ornament.'],
+    ['In a headset', 'Left stick walks where you look, right stick turns. A jumps, climbs and leaps, B or the trigger acts, X grooms Tiger, a grip runs, Y opens the menu. In a chase, push a stick left or right at the bends.'],
     ['M / J', 'Open the village map or your journal.'],
     ['Pause / P', 'Pause the game and take a break.'],
     ['Tap a cat / F', 'Look at Lila or Tiger from the front. Press F or choose Cat faces to see them together.'],
@@ -398,6 +400,11 @@ function showPanel(name) {
     resumeButton.addEventListener('click', () => panel.close());
     helpButton.addEventListener('click', () => showPanel('help'));
     body.replaceChildren(resumeButton, helpButton);
+    if (worn()) for (const [label, run] of [['Village map', () => showPanel('map')], ['Christmas journal', () => showPanel('journal')], ['Leave VR', () => { panel.close(); world.worn.leave(); }]]) {
+      const button = make('button', label, 'landmark');
+      button.addEventListener('click', run);
+      body.append(button);
+    }
     if (state.run) {
       const exitButton = make('button', 'Exit chase', 'landmark');
       const skipButton = make('button', 'Skip chase', 'landmark');
@@ -1373,11 +1380,11 @@ function updateRunnerCue() {
     instruction = 'Try this stretch again';
   } else if (toLog > 0 && toLog < 3.35 && run.jumpTime === null) {
     title = run.logWait ? 'Jump now!' : 'Jump!';
-    instruction = touchDevice() ? 'Tap Jump' : 'Press Space';
+    instruction = worn() ? 'Press A' : touchDevice() ? 'Tap Jump' : 'Press Space';
   } else if (segment.turn && remaining < 5.6 && (segment.hurdle === null || toLog <= 0)) {
     const left = segment.turn > 0;
     title = run.turn ? 'Turn ready' : left ? '← Turn left' : 'Turn right →';
-    instruction = run.turn ? '' : touchDevice() ? 'Tap the ' + (left ? 'left' : 'right') + ' arrow' :
+    instruction = run.turn ? '' : worn() ? 'Push a stick ' + (left ? 'left' : 'right') : touchDevice() ? 'Tap the ' + (left ? 'left' : 'right') + ' arrow' :
       'Press ' + (left ? '←' : '→');
   }
   const heading = cue.querySelector('strong'), detail = cue.querySelector('span');
@@ -1493,6 +1500,7 @@ function updateHud() {
     destination = { ...target, ...point, y: landingHeightAt(point.x, point.z, z < stair.top ? target.y : player.y, stairStepAllowance), name: 'Upstairs · ' + target.name };
   }
   const point = destination && world.project(destination);
+  marks.way = state.runnerMode === 'dog' ? null : destination;
   const hint = $('route-hint');
   const meters = destination ? Math.round(distance(destination, player)) : 0;
   const copy = goalCopy(target, destination, meters);
@@ -1568,6 +1576,7 @@ function updateHud() {
 /** Marks the place a jump would take her to. */
 function showClimbHint() {
   const marker = $('climb-marker'), choice = climbChoice(), spot = choice && world.project(choice.at, choice.kind === 'climb' ? .5 : .35);
+  marks.jump = choice && { at: choice.at, text: choice.kind === 'climb' ? 'Climb' : choice.target.faith ? 'Dive' : 'Leap' };
   marker.hidden = !spot;
   const text = !choice ? 'Jump' : choice.kind === 'climb' ? 'Climb' : choice.target.faith ? 'Dive' : 'Leap';
   if (climbHint !== text) {
@@ -1575,23 +1584,84 @@ function showClimbHint() {
     $('touch-jump').textContent = text;
     marker.querySelector('span').textContent = text;
   }
-  if (!spot) return;
-  marker.style.left = spot.x + '%';
-  marker.style.top = spot.y + '%';
-  if (choice.kind === 'climb' && !state.climbTold) {
+  if (spot) {
+    marker.style.left = spot.x + '%';
+    marker.style.top = spot.y + '%';
+  }
+  if (choice && (spot || worn()) && choice.kind === 'climb' && !state.climbTold) {
     state.climbTold = true;
-    notify('Lila', 'Cats climb everything', touchDevice() ? 'Tap Climb at a wall, a tree or a lamp post. Push the stick up to go higher.' :
+    notify('Lila', 'Cats climb everything', worn() ? 'Press A at a wall, a tree or a lamp post. Push the stick up to go higher.' : touchDevice() ? 'Tap Climb at a wall, a tree or a lamp post. Push the stick up to go higher.' :
       'Press Space at a wall, a tree or a lamp post. W and S go up and down, A and D sideways.');
   }
 }
 
+const worn = () => Boolean(world?.worn.on);
+let canWear = false, marks = {};
+/** Reads the hands and moves Lila with them, as the keys and the thumbstick do. */
+function headsetHands(dt) {
+  const pad = world.worn.read(dt, { menu: panel.open, running: Boolean(state.run) });
+  if (pad.pressed.has('Y') || panel.open && pad.pressed.has('B')) return panel.open ? panel.close() : showPanel('pause');
+  if (panel.open) return;
+  thumbstick.side = pad.left.x;
+  thumbstick.front = -pad.left.y;
+  if (pad.run) keys.add('ShiftLeft'); else keys.delete('ShiftLeft');
+  if (state.run) {
+    world.worn.face(state.run.course.segments[state.run.index].yaw);
+    if (pad.flick) runnerTurn(state.run, -pad.flick);
+  } else if (!state.groom) state.yaw = world.worn.look;
+  if (pad.pressed.has('A')) jump();
+  if (pad.pressed.has('B') || pad.pressed.has('act')) interact();
+  if (pad.pressed.has('X')) groomTiger();
+}
+function showHeadsetBoards(dt) {
+  const offer = id => $(id).hidden ? null : $(id).querySelector('span').textContent;
+  const place = marks.way, meters = place && Math.round(distance(place, state.player));
+  world.worn.draw(dt, {
+    panelOpen: panel.open, running: Boolean(state.run), action: offer('action-button'), groom: offer('groom-button'), jump: panel.open ? null : marks.jump,
+    way: place && { x: place.x, z: place.z, y: place.y ?? floorAt(place.x, place.z), name: place.name, meters }
+  });
+}
+/** What changes when the headset goes on or comes off. */
+function headsetChanged(on) {
+  if (frameRequest !== null) cancelAnimationFrame(frameRequest);
+  frameRequest = lastFrame = null;
+  hudTime = 1;
+  marks = {};
+  keys.clear();
+  resetThumbstick();
+  if (on) {
+    closePortrait(false);
+    if (panel.open) panel.close();
+    if (document.pointerLockElement) document.exitPointerLock();
+    notify('Lantern Hollow', 'Look about freely', 'Left stick: walk where you look. Right stick: turn. A: jump and climb. B: act. Grip: run. Y: menu.');
+  }
+  world.loop(on ? step : null);
+  requestGameFrame();
+}
+async function wearHeadset() {
+  const button = $('headset-button');
+  button.disabled = true;
+  try { await world.worn.enter(state.yaw); } catch (error) {
+    console.warn(error);
+    notify('VR', 'The headset did not start', 'Put it on, make sure it is awake, and try again.');
+  }
+  button.disabled = false;
+}
+async function offerHeadset() {
+  canWear = await headsetHere();
+  $('headset-button').hidden = !playing || !canWear;
+}
+offerHeadset();
+navigator.xr?.addEventListener?.('devicechange', offerHeadset);
+$('headset-button').addEventListener('click', wearHeadset);
+
 function requestGameFrame() {
-  if (playing && !document.hidden && !panel.open && frameRequest === null) frameRequest = requestAnimationFrame(step);
+  if (playing && !worn() && !document.hidden && !panel.open && frameRequest === null) frameRequest = requestAnimationFrame(step);
 }
 
 function step(now) {
   frameRequest = null;
-  if (document.hidden || panel.open) {
+  if (!worn() && (document.hidden || panel.open)) {
     lastFrame = null;
     hudTime = 1;
     return;
@@ -1599,6 +1669,15 @@ function step(now) {
   const interval = lastFrame === null ? .016 : (now - lastFrame) / 1000;
   lastFrame = now;
   const dt = Math.min(.14, interval);
+  if (worn()) {
+    headsetHands(dt);
+    if (panel.open) {
+      // the village stands still, but the head may move
+      world.render(state, elapsed, 0, reduced.matches, interval, true);
+      showHeadsetBoards(dt);
+      return;
+    }
+  }
   if (portrait) {
     portraitTime += dt;
     world.portrait(portrait, portraitTime, reduced.matches);
@@ -1624,6 +1703,7 @@ function step(now) {
   }
   world.render(state, elapsed, dt, reduced.matches, interval);
   showClimbHint();
+  if (worn()) showHeadsetBoards(dt);
   hudTime += dt;
   if (hudTime >= .046) {
     hudTime = 0;
@@ -1646,12 +1726,13 @@ async function begin(event) {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=27');
-    world = await createWorld(scene);
+    const { createWorld } = await import('./world.js?v=28');
+    world = await createWorld(scene, undefined, { headset: canWear, onHeadset: headsetChanged });
     stage.classList.add('playing');
     $('intro').hidden = true;
     for (const id of ['location', 'compass', 'mini-button', 'portrait-button', 'tiger-stats']) $(id).hidden = false;
     playing = true;
+    offerHeadset();
     syncTouchLayout();
     scene.tabIndex = -1;
     scene.focus({ preventScroll: true });

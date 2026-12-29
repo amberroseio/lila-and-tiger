@@ -1,4 +1,4 @@
-import { cottageFloor, cottagePoint, cottages, doorwayHeight, doorwayWidth, floorAt, landingHeightAt, raiseGround, roomAt, snowbanks, upperWallHeight, wallHeight } from './village.js?v=27';
+import { cottageFloor, cottagePoint, cottages, doorwayHeight, doorwayWidth, floorAt, landingHeightAt, raiseGround, roomAt, snowbanks, upperWallHeight, wallHeight } from './village.js?v=28';
 
 
 // Everything Lila can climb. Walls, trees and posts are faces she goes up and down on; roofs and other tops are height maps, read from
