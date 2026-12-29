@@ -6,6 +6,9 @@ A 3D Christmas Eve adventure in Lantern Hollow, a fictional neighborhood in Shre
 
 - **Walk** with W, A, S, D. Hold Shift to run.
 - **Look** by moving the mouse, dragging the scene, or pressing Left and Right. The game holds the mouse from the start so you can look all the way round; press Esc to release it and click the scene to hold it again. While it is held, a click does what the on-screen button offers.
+- **Climb** by pressing Space at a wall, a tree, a lamp post or a snowman. W and S go up and down, A and D sideways; Space again scrambles, S with Space springs off, and E lets go. At the edge of a roof E climbs down.
+- **Leap** when you are high up and a mark shows on a chimney, a treetop or a snowbank: Space takes you there. Strings of lights are paths between roofs and trees. Tiger comes along.
+- **Find the 18 lost stars** on roofs, chimneys, treetops, a lamp post and the strings of lights. Each one goes back on the village tree, and the map shows those still missing.
 - **Interact** with E or tap the on-screen action. Get close to Tiger to nudge him away from trouble.
 - **See a cat up close** by tapping Lila or Tiger. Press F or select **Cat faces** to see both.
 - **During a chase**, press Left or Right when a turn comes up and Space to jump. On touchscreens, swipe or tap the arrow and Jump buttons. The chase menu lets you exit or skip.
@@ -31,6 +34,8 @@ On a device with the power for it, `post.js` finishes each frame: smooth edges, 
 Every costly effect has a switch in `effects.js`, and the game works the switches by itself. When frames take too long it turns off one effect after the other, then shortens the distances, then lowers the resolution. When there is time to spare it brings them back, and does not try again what made it slow. A new costly effect needs a place in that list, and must cost nothing while its `value` is 0.
 
 What stays in place has its shadow in `assets/snow.jpg`. Place new things in `yard.js`, so that the game and `art/ground.mjs` both know them. What moves or comes and goes throws its shadow through `shadows.js`. `spray.js` holds the snow that flies when a cat runs through a mound.
+
+`climb.js` holds everything one can climb. As the game loads it reads from the models how high every roof, chimney and woodpile is, so a cat stands on what one sees, also after a model changes. A new thing to stand on needs an `addTop`, and a new tree or post an `addRound`, both in `learnToClimb` in `world.js`. The strings of lights and the places of the stars are lists in `climb.js`.
 
 The scripts need Node 22 or later and nothing else. Run the ones whose models you changed:
 

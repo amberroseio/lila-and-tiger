@@ -1,6 +1,6 @@
-import { activeFork } from './footprints.js?v=26';
+import { activeFork } from './footprints.js?v=27';
 import * as THREE from './vendor/three.module.min.js';
-import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=26';
+import { christmas, cottages, floorAt, hollies, landingHeightAt, roomAt, villageBeeches, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=27';
 import { courses, sampleSegment } from './runner-course.js?v=13';
 import { AIR, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
 import { noise } from './noise.js';
@@ -8,7 +8,8 @@ import { compose, geometryOf, loadModel, put, standing, thinOf } from './models.
 import { makeDetail, range } from './detail.js';
 import { castShadow, castShadows, layShadow } from './shadows.js';
 import { makeSpray } from './spray.js';
-import { yardThings } from './yard.js';
+import { stones, tableAt, yardThings } from './yard.js';
+import { addRound, addTop, boughs, clearOfTrees, finishClimbs, lightStrings, ropePoint, stars, topAt } from './climb.js';
 import { SHINING, makePost } from './post.js';
 import { makeMirror } from './mirror.js';
 import { effects, fadeEffects, makeAdjuster } from './effects.js';
@@ -112,6 +113,9 @@ export async function createWorld(host, season = christmas) {
   scene.add(searchRing);
   const marleyHouse = cottageAt(home.x, home.z);
   const visibleRooms = new Set();
+  await learnToClimb(model);
+  const lostStars = makeLostStars(scene, simple);
+  makeStrings(scene, lowPower);
   const [mouseModels, runnerModel, dogModels, guests] = await Promise.all([
     Promise.all(mice.map((_, i) => makeAnimal(scene, 'mouse', { scale: .42, seat: 'Stand', long: true, lowPower, fine: false, seed: i + 2 }))),
     makeAnimal(scene, 'mouse', { scale: .53, seat: 'Stand', long: true, lowPower, fine: !lowPower, seed: 5 }),
@@ -195,7 +199,7 @@ export async function createWorld(host, season = christmas) {
   let cameraReady = false;
   let smoke = 0, breath = 0;
   const chimneys = cottages.map(c => { const p = cottagePoint(c, 0, -c.d / 2 + .55); return { ...p, y: cottageFloor(c) + chimneyTop }; });
-  let runnerBlend = 0, groomBlend = 0;
+  let runnerBlend = 0, groomBlend = 0, highBlend = 0;
 
   const drawn = new THREE.Vector2();
   host.replaceChildren(renderer.domElement);
@@ -226,8 +230,8 @@ export async function createWorld(host, season = christmas) {
   /** Prints where a paw comes down, a little snow behind quick feet, and a ring of it where a cat lands. */
   function leaveMarks(actor, step, size, dt) {
     const { x, z, y } = actor;
-    const ground = floorAt(x, z), snowy = !cottageAt(x, z) && !isLakeIce(x, z);
-    if (!snowy) return;
+    const ground = actor.aloft ? landingHeightAt(x, z, y + .3) : floorAt(x, z), snowy = !roomAt(actor) && !isLakeIce(x, z);
+    if (!snowy || actor.climb || actor.held) return;
     if (step.landed) for (let i = 0; i < 14; i++) {
       const a = i / 14 * PI * 2;
       puffs.puff(x + sin(a) * .2, ground + .08, z + cos(a) * .2, { vx: sin(a) * 1.5, vy: .9 + Math.random() * .7, vz: cos(a) * 1.5, fall: 4.5, size: .13, grow: .25, life: .6, alpha: .62 });
@@ -235,7 +239,7 @@ export async function createWorld(host, season = christmas) {
     if (y - ground > .15) return;
     const s = sin(step.heading), c = cos(step.heading);
     for (const { x: px, z: pz } of step.fell) {
-      prints.press('cat', px, pz, step.heading + (Math.random() - .5) * .2, size * 1.75);
+      if (!actor.aloft) prints.press('cat', px, pz, step.heading + (Math.random() - .5) * .2, size * 1.75);
       if (step.speed > 5.5) for (let i = 0; i < 2; i++) puffs.puff(px, ground + .05, pz, { vx: s * (1.4 + Math.random()), vy: 1.2 + Math.random(), vz: c * (1.4 + Math.random()), fall: 5, size: .10, grow: .22, life: .5, alpha: .55 });
     }
   }
@@ -256,7 +260,7 @@ export async function createWorld(host, season = christmas) {
       fadeEffects(dt);
       applyResolution();
       const { player, kitten, yaw, pitch, invited, mischief, collected, finished, cheeseSaved } = state;
-      const inside = cottageAt(player.x, player.z);
+      const inside = roomAt(player);
       visibleRooms.clear();
       for (const { cottage, interior, hall, door } of buildings) {
         const open = !inside && Math.hypot(player.x - door.x, player.z - door.z) < Math.max(10, 26 * range.value);
@@ -282,12 +286,12 @@ export async function createWorld(host, season = christmas) {
       roomMaterial.color.setScalar(1 + flicker);
       inLight.lamp.value = .62 * (1 + flicker * 2);
       const groomAge = state.groom?.age ?? null;
-      for (const [cat, actor] of [[lila, player], [tiger, kitten]]) cat.setLight(cottageAt(actor.x, actor.z) ? inLight : cat.light);
+      for (const [cat, actor] of [[lila, player], [tiger, kitten]]) cat.setLight(roomAt(actor) ? inLight : cat.light);
       const seenMice = [...mouseModels.map((m, n) => m.root.visible && state.mouseActors[n]), runnerModel.root.visible && state.gardenMouseActor].filter(Boolean);
       const preyOf = cat => state.run ? null : seenMice.reduce((best, m) => (!best || Math.hypot(m.x - cat.x, m.z - cat.z) < Math.hypot(best.x - cat.x, best.z - cat.z) ? m : best), null);
       const strides = [
         [lila, player, lila.pose(player, time, { reduced, prey: preyOf(player), groomAge, digAge: state.digSnow ? time - state.digSnow.start : null, indoors: Boolean(inside), watch: state.run ? null : { x: kitten.x, y: kitten.y, z: kitten.z, tall: .55 }, gaze: state.lookedAt > time - 2.5 && !state.run ? yaw : null }), .13],
-        [tiger, kitten, tiger.pose(kitten, time + .6, { reduced, prey: preyOf(kitten), groomAge, indoors: Boolean(cottageAt(kitten.x, kitten.z)), watch: { x: player.x, y: player.y, z: player.z, tall: .95 } }), .085]
+        [tiger, kitten, tiger.pose(kitten, time + .6, { reduced, prey: preyOf(kitten), groomAge, indoors: Boolean(roomAt(kitten)), watch: { x: player.x, y: player.y, z: player.z, tall: .95 } }), .085]
       ];
       girl.root.visible = visibleRooms.has(marleyHouse);
       girl.wave.rotation.z = state.called && !finished && !reduced ? 2.35 + sin(time * 7) * .30 : .10;
@@ -349,6 +353,7 @@ export async function createWorld(host, season = christmas) {
         pile.mess.visible = messy;
       }
       for (const [id, group] of baubles) group.visible = !collected.has(id);
+      lostStars(state.stars, time, reduced);
       cheeseWedge.visible = !cheeseSaved || finished;
       cover.visible = cheeseSaved && !finished;
 
@@ -371,10 +376,19 @@ export async function createWorld(host, season = christmas) {
       }
       const chaseView = state.run && !inside ? 1 : 0;
       runnerBlend = reduced ? chaseView : THREE.MathUtils.lerp(runnerBlend, chaseView, Math.min(1, dt * 5.4));
-      const boom = THREE.MathUtils.lerp(inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * 1.16, 2.96, groomBlend);
+      highBlend += (Number(Boolean(player.aloft)) - highBlend) * (reduced ? 1 : 1 - Math.exp(-dt * 2.5));
+      const boom = THREE.MathUtils.lerp(inside ? (stairs ? 2.05 : 3.23) : 4.15 + runnerBlend * 1.16 + highBlend * 1.25, 2.96, groomBlend);
       while (distance < boom && walkable(centerX + dx * (distance + .24), centerZ + dz * (distance + .24), .13, player.y + 1.2)) distance += .24;
+      if (!inside) {
+        // not among the boughs of a tree, unless she is there herself
+        const free = far => clearOfTrees(centerX + dx * far, viewHeight + 1.86 + Math.max(-.24, pitch) * far, centerZ + dz * far, player);
+        let near = distance;
+        while (near > 1.5 && !free(near)) near -= .24;
+        if (near > 1.5) distance = near;
+      }
       const x = centerX + dx * distance, z = centerZ + dz * distance;
-      let altitude = Math.max(floorAt(x, z) + 1.54, viewHeight + (inside ? 1.56 : 1.86) +
+      const under = player.aloft ? topAt(x, z) : -Infinity;
+      let altitude = Math.max(floorAt(x, z) + 1.54, under > player.y - 3 && under < player.y + 1.6 ? under + .7 : -Infinity, viewHeight + (inside ? 1.56 : 1.86) +
         Math.max(-.24, pitch) * distance + runnerBlend * 1.75);
       if (inside && !upper && hasUpperFloor(inside, x, z)) {
         altitude = Math.min(altitude, cottageFloor(inside) + wallHeight - .31);
@@ -476,6 +490,88 @@ export async function createWorld(host, season = christmas) {
       return { x: (1 + projection.x) * 50, y: (1 - projection.y) * 50 };
     }
   };
+}
+
+/** Reads from the models what one can stand on and climb. */
+async function learnToClimb(model) {
+  const names = ['holly', 'christmas_tree', 'fir_1', 'fir_2', 'fir_3', 'rock_1', 'rock_2'], more = Object.fromEntries(await Promise.all(names.map(async n => [n, await loadModel(n)])));
+  await Promise.all(cottages.map(async c => {
+    const { parts } = await loadModel('house_' + (shells[c.id] ?? c.id));
+    addTop({ parts, x: c.x, y: cottageFloor(c), z: c.z, turn: c.turn, cell: .11, house: c });
+  }));
+  for (const { model: name, x, z, turn } of [...yardThings, tableAt]) {
+    addTop({ parts: model[name].parts, x, y: floorAt(x, z), z, turn, solid: /woodpile|snowman/.test(name) });
+    if (/snowman/.test(name)) {
+      const perch = topAt(x, z) - floorAt(x, z), radius = boughs(model[name].parts, 1);
+      addRound({ id: name, x, z, perch, radius: h => Math.max(.2, Math.min(.5, radius(h))) });
+    }
+  }
+  for (const { x, y, z, size, turn, kind } of stones) addTop({ parts: more['rock_' + (kind + 1)].parts, x, y, z, turn, size });
+  for (const { x, z, size } of hollies) addTop({ parts: more.holly.parts, x, y: floorAt(x, z), z, size, cell: .1 });
+  addTop({ parts: model.sign.parts, x: 1.8, y: floorAt(1.8, -14.8), z: -14.8 });
+  villageFirs.forEach(({ x, z, height }, i) => addRound({ id: 'fir-' + i, x, z, perch: height * .97, soft: true, radius: boughs(more[i ? `fir_${i % 3 + 1}` : 'christmas_tree'].parts, i ? height / 8 : 1) }));
+  villageBeeches.forEach(({ x, z, height }, i) => addRound({ id: 'beech-' + i, x, z, perch: height * .60, soft: true, radius: h => .16 * height / 8 * Math.max(.5, 1.25 - h / height) + .05 }));
+  lampPosts.forEach(([x, z], i) => addRound({ id: 'lamp-' + i, x, z, perch: 2.10, radius: () => .10 }));
+  finishClimbs();
+}
+
+/** The stars that the wind took: each shines where it lies until Lila has it, and then on the village tree. */
+function makeLostStars(scene, simple) {
+  const lying = stars.map(star => {
+    const mesh = simple('star');
+    mesh.position.set(star.x, star.y, star.z);
+    mesh.scale.setScalar(1.5);
+    mesh.userData.watched = true;
+    scene.add(mesh);
+    return mesh;
+  });
+  const halos = addHalos(scene, stars.map(s => [s.x, s.y, s.z, 2.0])), tree = villageFirs[0], base = floorAt(tree.x, tree.z), step = new THREE.Object3D();
+  const hung = new THREE.InstancedMesh(simple('star').geometry, simple('star').material, stars.length);
+  hung.userData.watched = true;
+  hung.frustumCulled = false;
+  scene.add(hung);
+  let shown = -1;
+  return (found, time, reduced) => {
+    if (shown !== found.size) {
+      shown = found.size;
+      stars.forEach((star, i) => {
+        const has = found.has(star.id), t = (i + .5) / stars.length, h = 1.3 + t * 5.4, a = i * 2.4, r = (1 - h / tree.height) * 2.55 + .22;
+        lying[i].visible = !has;
+        halos.geometry.attributes.position.setY(i, has ? -99 : star.y + .02);
+        step.position.set(tree.x + Math.sin(a) * r, base + h, tree.z + Math.cos(a) * r);
+        step.rotation.set(0, a, 0);
+        step.scale.setScalar(has ? 1.25 : 0);
+        step.updateMatrix();
+        hung.setMatrixAt(i, step.matrix);
+      });
+      halos.geometry.attributes.position.needsUpdate = true;
+      hung.instanceMatrix.needsUpdate = true;
+    }
+    if (!reduced) lying.forEach((mesh, i) => { mesh.rotation.y = time * 1.3 + i; mesh.position.y = stars[i].y + sin(time * 1.7 + i * 2) * .07; });
+  };
+}
+
+/** Strings of lights between roofs and trees; strong enough for a cat. */
+function makeStrings(scene, lowPower) {
+  const bulbs = [], colors = ['#ffb347', '#ff6a52', '#ffd977', '#7fc4ff', '#8fe08a'].map(c => new THREE.Color(c).multiplyScalar(1.5)), root = new THREE.Group();
+  const dark = new THREE.MeshBasicMaterial({ color: '#2b2a33' }), light = new THREE.MeshBasicMaterial({ toneMapped: false });
+  // post.js reads from the alpha how strongly a thing glows
+  light.onBeforeCompile = shader => { shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a = 0.45;'); };
+  for (const rope of lightStrings) {
+    const curve = new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => { const p = ropePoint(rope, rope.long * i / 12); return new THREE.Vector3(p.x, p.y, p.z); }));
+    const line = new THREE.Mesh(new THREE.TubeGeometry(curve, lowPower ? 20 : 36, .022, lowPower ? 4 : 6), dark);
+    line.userData.watched = true;
+    root.add(line);
+    const count = Math.round(rope.long / .85);
+    for (let i = 1; i < count; i++) bulbs.push(ropePoint(rope, rope.long * i / count));
+  }
+  const all = new THREE.InstancedMesh(new THREE.SphereGeometry(.055, lowPower ? 6 : 10, lowPower ? 5 : 8).scale(1, 1.35, 1), light, bulbs.length), at = new THREE.Matrix4();
+  bulbs.forEach((p, i) => { all.setMatrixAt(i, at.makeTranslation(p.x, p.y - .10, p.z)); all.setColorAt(i, colors[i % colors.length]); });
+  all.userData.watched = true;
+  all.frustumCulled = false;
+  root.add(all);
+  scene.add(root);
+  return root;
 }
 
 const chimneyTop = 9.1;

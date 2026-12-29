@@ -1,13 +1,15 @@
 import * as THREE from './vendor/three.module.min.js';
-import { floorAt } from './village.js?v=26';
+import { floorAt } from './village.js?v=27';
 import { SUN, shadeAt, shadowMaterial } from './light.js';
 
 // What stays in place all through the game has its shadow in the snow picture. These are for what moves, or comes and goes.
 const flat = Math.hypot(SUN.x, SUN.z), here = {};
 
-/** Tells a shadow how the ground lies where it falls. */
-export function layShadow({ uniforms: u }, x, z, much, ground = floorAt(x, z)) {
-  const drop = (floorAt(x - SUN.x * 1.6, z - SUN.z * 1.6) - ground) / 1.6 / flat;
+/** Tells a shadow how the ground lies where it falls. `floor`: how high it is, for one who isn't on the snow. */
+export function layShadow({ uniforms: u }, x, z, much, ground = floorAt(x, z), floor = null) {
+  let drop = ((floor ?? floorAt)(x - SUN.x * 1.6, z - SUN.z * 1.6) - ground) / 1.6 / flat;
+  // over the edge of a roof there is nothing for it to fall on
+  if (floor && (drop < -.75 || drop > .75)) { much = 0; drop = 0; }
   u.ground.value = ground;
   u.center.value.set(x, z);
   u.slope.value.set(-SUN.x / flat * drop, -SUN.z / flat * drop);
