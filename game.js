@@ -24,13 +24,14 @@ const runnerPreview = previewChoice === 'mouse' ? 'garden-mouse' : previewChoice
 const storage = 'lila-and-tiger-christmas-v1';
 const maxBond = 5;
 const lowBond = 1;
-const digGoal = 8;
+const digGoal = 24;
+const heartInterval = 300;
 const savedSets = ['invited', 'collected', 'scared', 'mischief', 'stopped', 'houseDone', 'snowRescued', 'ownerWarnings'];
 const actor = (x, z) => ({ x, z, y: floorAt(x, z), facing: 0, moving: false, steps: 0, grounded: true, jumpVelocity: 0, vx: 0, vz: 0, skidding: false, shookTree: false });
 const state = {
   player: actor(0, 21), kitten: actor(1.45, 22), yaw: .12, pitch: .12,
   invited: new Set(), collected: new Set(), scared: new Set(), mischief: new Set(), stopped: new Set(), houseDone: new Set(), snowRescued: new Set(), ownerWarnings: new Set(),
-  runnerMode: null, run: null, groom: null, houseEscort: null, snowHide: null, trackedErrand: null, errands: {}, snowyTiger: false, bond: 3, calmUntil: 0, treeSnow: null, digSnow: null,
+  runnerMode: null, run: null, groom: null, houseEscort: null, snowHide: null, trackedErrand: null, errands: {}, snowyTiger: false, bond: 3, calmUntil: 0, treeSnow: null, digSnow: null, heartTime: 0, mischiefLevel: 0, stillTime: 0,
   gardenEntered: false, gardenMouseChased: false, gardenMouseActor: actor(gardenMouse.x, gardenMouse.z), called: false, cheeseSaved: false, finished: false, chase: null,
   mouseActors: mice.map(m => ({ ...actor(m.x, m.z), bolting: false })),
   dogActors: dogs.map(d => actor(d.x, d.z)),
@@ -64,6 +65,7 @@ function resume() {
     }
     state.trackedErrand = errands.find(errand => errand.id === data.trackedErrand && state.errands[errand.id] === 1)?.id ??
       errands.find(errand => state.errands[errand.id] === 1)?.id ?? null;
+    if (Number.isFinite(data.heartTime)) state.heartTime = Math.min(heartInterval, Math.max(0, data.heartTime));
     if (Number.isFinite(data.bond) && (data.bondRules || data.bond > 0)) state.bond = Math.min(maxBond, Math.max(0, Math.floor(data.bond)));
     state.gardenEntered = data.gardenEntered === true || data.mazeEntered === true;
     for (const name of ['gardenMouseChased', 'called', 'cheeseSaved', 'finished']) state[name] = data[name] === true;
@@ -77,7 +79,7 @@ function save() {
   try {
     localStorage.setItem(storage, JSON.stringify({
       ...Object.fromEntries(savedSets.map(name => [name, [...state[name]]])),
-      bond: state.bond, bondRules: true, errands: state.errands, trackedErrand: state.trackedErrand,
+      bond: state.bond, bondRules: true, heartTime: state.heartTime, errands: state.errands, trackedErrand: state.trackedErrand,
       gardenEntered: state.gardenEntered, gardenMouseChased: state.gardenMouseChased, called: state.called, cheeseSaved: state.cheeseSaved, finished: state.finished
     }));
   } catch {
@@ -459,8 +461,8 @@ function shakeNearbyTree() {
 
 function startChase(point) {
   const focus = point.id === cheese.id ? { x: point.x + .45, z: point.z + .50 } :
-    point.decoration ? point : { x: point.x - .84, z: point.z + .39 };
-  state.chase = { point, focus, time: 0, stoppedTime: 0, limit: state.bond <= lowBond ? 2.35 : 3.8 };
+    point.decoration || point.icePrank ? point : { x: point.x - .84, z: point.z + .39 };
+  state.chase = { point, focus, time: 0, stoppedTime: 0, limit: state.bond <= lowBond || state.mischiefLevel >= 60 ? 2.35 : 3.8 };
   trail.length = 0;
 }
 
@@ -468,13 +470,19 @@ function finishChase(stopped) {
   const { point } = state.chase;
   state.chase = null;
   state.kitten.sniff = false;
+  state.kitten.skidding = false;
   trail.length = 0;
-  if (!stopped && !state.mischief.has(point.id)) state.bond = Math.max(0, state.bond - 1);
+  if (!stopped && !state.mischief.has(point.id)) {
+    state.bond = Math.max(0, state.bond - 1);
+    state.mischiefLevel = Math.min(100, state.mischiefLevel + 24);
+  }
   (stopped ? state.stopped : state.mischief).add(point.id);
   if (point.id === 'cheese' && stopped) state.cheeseSaved = true;
   if (point.decoration && stopped) state.houseDone.add(point.id);
   save();
-  if (stopped) notify('Tiger', point.id === 'cheese' ? 'Christmas cheese saved' : 'Caught in time', point.id === 'cheese' ? 'Marley has a cat treat waiting for Tiger.' : 'Tiger backs away. Time to meet your neighbor.');
+  if (stopped) notify('Tiger', point.id === cheese.id ? 'Christmas cheese saved' : point.icePrank ? 'You steadied Tiger!' : 'Caught in time',
+    point.id === cheese.id ? 'Marley has a cat treat waiting for Tiger.' : point.icePrank ?
+      'The snowball rolls away and Tiger tags along again.' : 'Tiger backs away. Time to meet your neighbor.');
   else {
     notify('Tiger', point.id === 'cheese' ? 'A tiny nibble' : 'Look what Tiger did', point.mishap ?? 'Put the cover over the Christmas cheese for Marley.');
     const resident = cottageResidents.find(person => person.cottage === point.cottage);
@@ -561,7 +569,7 @@ function advanceTiger(dt) {
         notify('Hide and seek', 'Where did Tiger go?', 'Follow his little pawprints and dig him out of the snow.');
       }
     }
-    if (hide.scoops && elapsed - hide.lastDig > 1.60 && elapsed >= (hide.nextDrift ?? 0)) {
+    if (hide.scoops && elapsed - hide.lastDig > 1.85 && elapsed >= (hide.nextDrift ?? 0)) {
       hide.scoops--;
       hide.nextDrift = elapsed + .58;
     }
@@ -576,7 +584,9 @@ function advanceTiger(dt) {
   }
   if (chase) {
     tigerBlockedTime = 0;
-    const covered = approach(kitten, chase.focus, 6.05, dt, .19);
+    const onIce = chase.point.icePrank && isLakeIce(kitten.x, kitten.z);
+    const covered = approach(kitten, chase.focus, onIce ? 8.15 : 6.05, dt, .19);
+    kitten.skidding = Boolean(onIce && covered > dt);
     chase.stoppedTime = covered < .008 ? chase.stoppedTime + dt : 0;
     if (distance(kitten, chase.focus) < .55 || chase.stoppedTime > .75) {
       kitten.sniff = true;
@@ -767,6 +777,18 @@ function tasks() {
   if (state.chase || state.snowHide || state.runnerMode || state.houseEscort) return;
   const { player, kitten } = state;
   const room = cottageAt(player.x, player.z);
+  if (elapsed >= state.calmUntil && !state.stopped.has('ice-skid') && !state.mischief.has('ice-skid') &&
+      isLakeIce(player.x, player.z) && isLakeIce(kitten.x, kitten.z) &&
+      distance(player, kitten) < 3.2 && distance(player, frozenLake) < 4.8) {
+    const opposite = player.x < frozenLake.x ? 1 : -1;
+    startChase({
+      id: 'ice-skid', icePrank: true, x: frozenLake.x + opposite * 4.0, z: frozenLake.z - 2.2,
+      tempting: 'Tiger is skidding after a snowball!',
+      mishap: 'Tiger spun round and scattered snow across the ice.'
+    });
+    notify('Frozen Lake', 'Catch Tiger on the ice!', 'Skid after him and tap Steady Tiger when you’re close.');
+    return;
+  }
   if (elapsed >= state.calmUntil && !room && !cottageAt(kitten.x, kitten.z) && distance(player, kitten) < 4.0) {
     const low = state.bond === 0;
     const snowbank = low ?
@@ -788,7 +810,7 @@ function tasks() {
     return;
   }
   const high = upstairs(room, player.y);
-  const curious = state.bond <= lowBond;
+  const curious = state.bond <= lowBond || state.mischiefLevel >= 60;
   const houseMischief = elapsed >= state.calmUntil && room && cottageAt(kitten.x, kitten.z) === room &&
     upstairs(room, kitten.y) === high && houseTasks.find(p => p.cottage === room && p.upstairs === high &&
       !state.houseDone.has(p.id) && !state.mischief.has(p.id) && distance(player, p) < (p.upstairs ? 3.1 : 1.75) + (curious ? 1.15 : 0) &&
@@ -828,8 +850,12 @@ function getAction() {
       if (elapsed - (snowHide.lastDig ?? -1) < .065) return;
       snowHide.lastDig = elapsed;
       snowHide.scoops++;
+      snowHide.startedDig ??= elapsed;
+      snowHide.taps = [...(snowHide.taps ?? []).filter(t => elapsed - t < 1), elapsed];
+      snowHide.peakRate = Math.max(snowHide.peakRate ?? 0, snowHide.taps.length);
       player.facing = Math.atan2(player.x - snowHide.bank.x, player.z - snowHide.bank.z);
-      state.digSnow = { start: elapsed, x: player.x, y: player.y, z: player.z, facing: player.facing };
+      const puff = { start: elapsed, x: player.x, y: player.y, z: player.z, facing: player.facing };
+      state.digSnow = { ...puff, puffs: [...(state.digSnow?.puffs ?? []).filter(item => elapsed - item.start < .65), puff].slice(-6) };
       if (snowHide.scoops < digGoal) return;
       const { bank, from } = snowHide;
       const length = Math.max(.01, Math.hypot(from.x - bank.x, from.z - bank.z));
@@ -840,11 +866,12 @@ function getAction() {
       state.calmUntil = elapsed + 8;
       state.snowHide = null;
       save();
-      completeMission('Tiger is safe!', 'Tiger pops out and shakes the snow off his whiskers.');
+      completeMission('Tiger is safe!', 'You dug him out in ' + Math.max(1, Math.round(elapsed - snowHide.startedDig)) +
+        ' seconds. Best speed ' + snowHide.peakRate + ' taps per second!');
     } };
   }
   if (state.chase) {
-    return distance(player, kitten) <= chaseRange && Math.abs(player.y - kitten.y) < 1.05 ? { label: 'Nudge Tiger', run: () => finishChase(true) } : null;
+    return distance(player, kitten) <= chaseRange && Math.abs(player.y - kitten.y) < 1.05 ? { label: state.chase.point.icePrank ? 'Steady Tiger' : 'Nudge Tiger', run: () => finishChase(true) } : null;
   }
   const room = cottageAt(player.x, player.z);
   const cleanup = room && houseTasks.find(p => p.cottage === room && p.upstairs === upstairs(room, player.y) &&
@@ -934,6 +961,8 @@ function groomTiger() {
   if (!interrupted) state.calmUntil = elapsed + 12;
   state.snowyTiger = false;
   state.bond = Math.min(maxBond, state.bond + 1);
+  state.mischiefLevel = Math.max(0, state.mischiefLevel - 55);
+  state.stillTime = 0;
   lastGroom = elapsed;
   save();
   const { player, kitten } = state;
@@ -988,7 +1017,9 @@ function goalCopy(target, destination, meters) {
     ['Dig Tiger out', touchDevice() ? 'Tap Dig quickly to clear the snow.' : 'Tap E repeatedly to clear the snow.'] :
     ['Find Tiger', 'Follow his meows or the pawprints to the snowbank.'];
   if (state.houseEscort) return ['Get outside', 'Follow the arrow to the front door.'];
-  if (state.chase) return ['Catch Tiger', state.chase.point.tempting || 'Keep him away from the Christmas cheese.'];
+  if (state.chase) return state.chase.point.icePrank ?
+    ['Catch Tiger on the ice', 'Get close and steady him before he spins out.'] :
+    ['Catch Tiger', state.chase.point.tempting || 'Keep him away from the Christmas cheese.'];
   if (state.run) return [state.runnerMode === 'dog' ? 'Outrun the dog' : 'Chase the mouse',
     'Snow stars ' + state.run.collected + ' / ' + state.run.course.starCount];
   if (!destination) return null;
@@ -1027,7 +1058,7 @@ function goalCopy(target, destination, meters) {
 }
 
 function goalProgress(target) {
-  if (state.snowHide?.hidden) return [state.snowHide.scoops, digGoal, 'Scoops of snow'];
+  if (state.snowHide?.hidden && distance(state.player, state.snowHide.bank) < 2.05) return null;
   if (target?.errand && errands.find(errand => errand.id === target.errand)?.delivery) {
     return [state.errands[target.errand] ?? 0, 2, 'Steps complete'];
   }
@@ -1089,7 +1120,7 @@ function nearbySearchItem(target) {
 }
 
 function updateTigerStats() {
-  const { bond, mischief } = state;
+  const { bond } = state;
   const hearts = $('tiger-hearts');
   const value = '♥'.repeat(bond) + '♡'.repeat(maxBond - bond);
   if (hearts.textContent !== value) {
@@ -1100,12 +1131,48 @@ function updateTigerStats() {
   const text = bond === 0 ? 'Might run off' : bond <= lowBond ? 'Extra cheeky' : 'Tiger';
   if (mood.textContent !== text) mood.textContent = text;
   const score = $('tiger-mischief');
-  if (score.textContent !== String(mischief.size)) score.textContent = mischief.size;
+  const number = Math.round(state.mischiefLevel);
+  if (score.textContent !== number + '%') score.textContent = number + '%';
+  $('tiger-mischief-meter').value = number;
+}
+
+function advanceMood(dt) {
+  state.heartTime += dt;
+  if (state.heartTime >= heartInterval) {
+    state.heartTime -= heartInterval;
+    state.bond = Math.max(0, state.bond - 1);
+    save();
+  }
+  if (state.player.moving || state.groom || state.run || state.houseEscort || state.snowHide || elapsed < state.calmUntil) {
+    state.stillTime = 0;
+    state.mischiefLevel = Math.max(0, state.mischiefLevel - dt * 11);
+    return;
+  }
+  if (state.chase) return;
+  state.stillTime += dt;
+  if (state.stillTime > 2.8) state.mischiefLevel = Math.min(100, state.mischiefLevel + dt * 11);
+}
+
+function updateDigProgress() {
+  const hide = state.snowHide;
+  const box = $('dig-progress');
+  box.hidden = !hide?.hidden || distance(state.player, hide.bank) >= 2.05;
+  if (box.hidden) return;
+  const progress = $('dig-meter');
+  const total = $('dig-count'), speed = $('dig-rate');
+  const rate = (hide.taps ?? []).filter(t => elapsed - t < 1).length;
+  if (progress.max !== digGoal) progress.max = digGoal;
+  if (progress.value !== hide.scoops) progress.value = hide.scoops;
+  const count = hide.scoops + ' / ' + digGoal + ' scoops';
+  if (total.textContent !== count) total.textContent = count;
+  const pace = rate + (rate === 1 ? ' tap/sec' : ' taps/sec');
+  if (speed.textContent !== pace) speed.textContent = pace;
 }
 
 function updateHud() {
   const { player, chase } = state;
   updateTigerStats();
+  updateDigProgress();
   stage.classList.toggle('grooming-active', Boolean(state.groom));
   const heading = (Math.round(-state.yaw * 180 / Math.PI) % 360 + 360) % 360;
   $('compass-label').textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(heading / 45) % 8] + ' ' + String(heading).padStart(3, '0') + '°';
@@ -1244,6 +1311,7 @@ function step(now) {
       advanceAnimals();
       tasks();
     }
+    advanceMood(tick);
   }
   world.render(state, elapsed, dt, reduced.matches, interval);
   hudTime += dt;
@@ -1267,7 +1335,7 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=15');
+    const { createWorld } = await import('./world.js?v=17');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
@@ -1373,6 +1441,7 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
+window.addEventListener('pagehide', () => { if (playing) save(); });
 window.addEventListener('blur', () => { keys.clear(); resetThumbstick(); drag = null; });
 document.addEventListener('visibilitychange', () => {
   lastFrame = null;
