@@ -218,6 +218,9 @@ export async function createWorld(host, season = christmas) {
   cover.castShadow = cheeseWedge.castShadow = false;
   const snow = winterParticles(scene, season.snowfall, lowPower);
   const canopySnow = makeCanopySnow(scene, lowPower);
+  const iceToy = shape(scene, sphere, '#f2f6fa', frozenLake.x, frozenLake.y + .24, frozenLake.z, .22, .20, .22);
+  iceToy.visible = false;
+  iceToy.castShadow = false;
   const digSnow = makeDigSnow(scene, lowPower);
   const projection = new THREE.Vector3();
   const picking = new THREE.Raycaster();
@@ -297,6 +300,13 @@ export async function createWorld(host, season = christmas) {
       const upper = upstairs(inside, player.y);
       const stairs = onStairway(inside, player.x, player.z);
       const hide = state.snowHide;
+      const iceChase = state.chase?.point.icePrank ? state.chase.focus : null;
+      iceToy.visible = Boolean(iceChase);
+      if (iceChase) {
+        const dx = iceChase.x - kitten.x, dz = iceChase.z - kitten.z;
+        const stretch = Math.min(1, .95 / Math.max(.01, Math.hypot(dx, dz)));
+        iceToy.position.set(kitten.x + dx * stretch, frozenLake.y + .23, kitten.z + dz * stretch);
+      }
       indoorLightIntensity = THREE.MathUtils.lerp(indoorLightIntensity, inside ? 45 : 0, Math.min(1, dt * 8));
       roomLight.intensity = indoorLightIntensity;
       animateHearths(reduced ? 0 : time);
@@ -995,31 +1005,38 @@ function makeCanopySnow(scene, lowPower) {
 }
 
 function makeDigSnow(scene, lowPower) {
-  const count = lowPower ? 19 : 36;
-  const positions = new Float32Array(count * 3);
+  const perPuff = lowPower ? 19 : 32;
+  const positions = new Float32Array(perPuff * 6 * 3);
   const geometry = new THREE.BufferGeometry();
   const position = new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('position', position);
-  const material = new THREE.PointsMaterial({ color: '#ffffff', size: .13, opacity: .9, transparent: true, depthWrite: false });
+  const material = new THREE.PointsMaterial({ color: '#ffffff', size: .14, opacity: .91, transparent: true, depthWrite: false });
   const cloud = new THREE.Points(geometry, material);
   cloud.frustumCulled = false;
   cloud.visible = false;
   scene.add(cloud);
   return (burst, time, reduced) => {
-    const age = burst ? time - burst.start : Infinity;
-    cloud.visible = age >= 0 && age < .50;
+    cloud.visible = Boolean(burst && time - burst.start < .65);
     if (!cloud.visible) return;
-    const length = reduced ? Math.min(10, count) : count;
-    geometry.setDrawRange(0, length);
-    material.opacity = .95 * (1 - age / .50);
-    const sin = Math.sin(burst.facing), cos = Math.cos(burst.facing);
-    for (let i = 0; i < length; i++) {
-      const spread = (noise(i, 42) - .5) * (.35 + age * 3);
-      const forward = .53 - age * (.40 + noise(i, 56) * 2.6);
-      positions[i * 3] = burst.x + spread * cos - forward * sin;
-      positions[i * 3 + 1] = burst.y + Math.max(.035, .07 + age * (1.6 + noise(i, 61) * 3.3) - 6.3 * age * age);
-      positions[i * 3 + 2] = burst.z - spread * sin - forward * cos;
+    const length = reduced ? 8 : perPuff;
+    let count = 0;
+    for (const puff of burst.puffs) {
+      const age = time - puff.start;
+      if (age < 0 || age >= .65) continue;
+      const sin = Math.sin(puff.facing), cos = Math.cos(puff.facing);
+      for (let i = 0; i < length; i++) {
+        const seed = i + Math.round(puff.start * 54);
+        const spread = (noise(seed, 42) - .5) * (.34 + age * 3.4);
+        const forward = .56 - age * (.38 + noise(seed, 56) * 2.9);
+        const y = .08 + age * (1.6 + noise(seed, 61) * 4.1) - 8.3 * age * age;
+        if (y < .026) continue;
+        positions[count * 3] = puff.x + spread * cos - forward * sin;
+        positions[count * 3 + 1] = puff.y + y;
+        positions[count * 3 + 2] = puff.z - spread * sin - forward * cos;
+        count++;
+      }
     }
+    geometry.setDrawRange(0, count);
     position.needsUpdate = true;
   };
 }

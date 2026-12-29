@@ -216,3 +216,8 @@
 .mission-sparkles i{position:absolute;opacity:0;color:#ffe5ae;font:700 23px Georgia,serif;text-shadow:0 0 10px #efce8b;animation:mission-star .94s var(--delay) ease-out 1}
 @keyframes mission-star{0%{opacity:0;transform:rotate(var(--angle)) translateY(-14px) scale(.6)}18%{opacity:1}100%{opacity:0;transform:rotate(var(--angle)) translateY(-115px) scale(.45)}}
 @media(prefers-reduced-motion:reduce){.mission-sparkles{display:none}}
+#tiger-mischief-meter{width:78px;height:6px;accent-color:#f3af81}
+.dig-progress{position:absolute;z-index:2;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%);width:min(260px,75vw);
+  border:1px solid #e7edf2;border-radius:11px;padding:8px 12px;background:#213746f5;color:#fff4dd;box-shadow:0 3px 14px #10222c66;pointer-events:none}
+.dig-progress div{display:flex;justify-content:space-between;gap:8px;white-space:nowrap;font:650 14px/1.2 var(--sans)}
+.dig-progress progress{display:block;width:100%;height:10px;margin-top:6px;accent-color:#f6d08b}
