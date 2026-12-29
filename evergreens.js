@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { floorAt, villageFirs } from './village.js?v=10';
+import { floorAt, villageFirs } from './village.js?v=12';
 import { noise } from './noise.js';
 
 const up = new THREE.Vector3(0, 1, 0);

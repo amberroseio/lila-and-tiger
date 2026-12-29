@@ -33,7 +33,7 @@ export function sampleSegment(segment, distance) {
 
 export function sampleCourse(course, distance) {
   const d = Math.max(0, Math.min(course.total, distance));
-  const segment = course.segments.find(item => d < item.offset + item.length) ?? course.segments.at(-1);
+  const segment = course.segments.find(item => d < item.offset + item.length) ?? course.segments[course.segments.length - 1];
   return { ...sampleSegment(segment, d - segment.offset), facing: segment.yaw };
 }
 

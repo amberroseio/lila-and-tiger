@@ -1,11 +1,11 @@
 import * as THREE from './vendor/three.module.min.js';
 import { makeCat, shape } from './cats.js?v=10';
 import { loadCatPortraits } from './cat-portraits.js?v=8';
-import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, frozenLake, lakeEdge, walkable } from './village.js?v=11';
-import { courses, sampleSegment } from './runner-course.js?v=11';
+import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, frozenLake, lakeEdge, walkable } from './village.js?v=12';
+import { courses, sampleSegment } from './runner-course.js?v=12';
 import { noise } from './noise.js';
-import { makeCottage, animateHearths } from './cottages.js?v=10';
-import { plantEvergreens } from './evergreens.js?v=10';
+import { makeCottage, animateHearths } from './cottages.js?v=12';
+import { plantEvergreens } from './evergreens.js?v=12';
 
 const box = new THREE.BoxGeometry();
 const sphere = new THREE.SphereGeometry(1, 10, 7);
@@ -159,7 +159,7 @@ export async function createWorld(host, season = christmas) {
   runnerModel.scale.setScalar(.70);
   const dogModels = dogs.map(() => smallAnimal(scene, true));
   const guests = places.map((point, i) => ({
-    point, guest: makeCat(scene, { ...point, portrait: point.name.toLowerCase(), size: point.cottage ? .73 : .88 }),
+    point, guest: makeCat(scene, { ...point, portrait: point.cottage?.id ?? point.id, size: point.cottage ? .73 : .88 }),
     seat: { x: home.x - 2.4 + i * 1.6, z: home.z + 3.2, facing: .10 * i - .15 }
   }));
   const props = new Map(places.filter(p => p.task).map(p => {
@@ -560,7 +560,7 @@ function makeRunnerTracks(scene) {
     const planks = new THREE.InstancedMesh(box, plankMaterial,
       course.segments.reduce((sum, item) => sum + Math.ceil(item.length / .65), 0));
     let index = 0;
-    const finish = course.segments.at(-1);
+    const finish = course.segments[course.segments.length - 1];
     for (const segment of course.segments) {
       const paving = Math.ceil(segment.length / .65);
       for (let i = 0; i < paving; i++) {

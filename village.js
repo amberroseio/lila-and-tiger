@@ -4,7 +4,7 @@ export const edge = 45;
 export const home = { id: 'home', name: 'Home', x: 0, z: 30.5 };
 export const cottages = [
   { id: 'marley', name: 'Marley’s House', x: 0, z: 34, w: 12, d: 10, wall: '#b5a394', trim: '#4b3736', roof: '#424859', turn: Math.PI, furnishing: '#6f3f42' },
-  { id: 'lil', name: 'Lil’s House', x: -23, z: -7, w: 12, d: 10, wall: '#d0b79f', trim: '#523b34', roof: '#5d525b', turn: 0, furnishing: '#846348' },
+  { id: 'lil', name: 'Lilly’s House', x: -23, z: -7, w: 12, d: 10, wall: '#d0b79f', trim: '#523b34', roof: '#5d525b', turn: 0, furnishing: '#846348' },
   { id: 'scrappy', name: 'Scrappy’s House', x: 24, z: -15, w: 12, d: 10, wall: '#a8ada0', trim: '#3d4b43', roof: '#3e4856', turn: 0, furnishing: '#546e62' },
   { id: 'west', name: 'Hill Cottage', x: -25, z: -28, w: 10, d: 9, wall: '#b59b86', trim: '#4a3b36', roof: '#454a58', turn: 0, furnishing: '#7e6356' },
   { id: 'north', name: 'Ridge Cottage', x: 23, z: -33, w: 10, d: 9, wall: '#b1a1a4', trim: '#4e404e', roof: '#404b5b', turn: 0, furnishing: '#63526e' },
@@ -145,9 +145,9 @@ export const places = [
   sibling('mango', { id: 'moss', name: 'Mango', coat: '#bb7648', bib: '#edcfad', stripe: '#873f28', eyes: '#a2a263',
     note: 'Mango, one of Tiger’s siblings, is bringing a ribbon for the Christmas tree.',
     task: 'Set the plant upright', tempting: 'Tiger is after Mango’s poinsettia!', mishap: 'Tiger knocked Mango’s plant over.', color: '#c63548' }),
-  sibling('lil', { id: 'fig', name: 'Lil', coat: '#7b797e', bib: '#e3d8cf', stripe: '#4a4952', eyes: '#8dad8a',
-    note: 'Tiger’s sibling Lil saved a little parcel for him.',
-    task: 'Stack the parcels', tempting: 'Tiger is eyeing Lil’s parcels!', mishap: 'Tiger knocked Lil’s parcels across the floor.', color: '#c57e4b' }),
+  sibling('lil', { id: 'fig', name: 'Lilly', coat: '#7b797e', bib: '#e3d8cf', stripe: '#4a4952', eyes: '#8dad8a',
+    note: 'Tiger’s sibling Lilly saved a little parcel for him.',
+    task: 'Stack the parcels', tempting: 'Tiger is eyeing Lilly’s parcels!', mishap: 'Tiger knocked Lilly’s parcels across the floor.', color: '#c57e4b' }),
   { id: 'snowdrop', name: 'Snowdrop', place: 'Snowdrop’s Garden', x: 3.6, z: -31, coat: '#ddd9d4', bib: '#fff7ef',
     eyes: '#8ba7b5', note: 'Snowdrop helped Lila hang the rescued ornaments.' },
   sibling('scrappy', { id: 'pepper', name: 'Scrappy', coat: '#4d403c', bib: '#b79a80', stripe: '#393133', eyes: '#ae9b61',
@@ -168,8 +168,8 @@ function upstairsTask(id, cottageId, name, decoration, task, tempting, mishap, p
 export const houseTasks = [
   upstairsTask('mango-yarn', 'mango', 'Mango’s yarn', 'yarn', 'Wind up the yarn',
     'Tiger is after Mango’s yarn!', 'Tiger unrolled yarn across the upstairs rug.', 'The yarn is back in Mango’s basket.'),
-  upstairsTask('lil-ribbon', 'lil', 'Lil’s ribbon', 'ribbon', 'Roll up the ribbon',
-    'Tiger is pulling on Lil’s ribbon!', 'Tiger dragged the ribbon out of the gift box.', 'Lil’s ribbon is rolled up and ready to use.'),
+  upstairsTask('lil-ribbon', 'lil', 'Lilly’s ribbon', 'ribbon', 'Roll up the ribbon',
+    'Tiger is pulling on Lilly’s ribbon!', 'Tiger dragged the ribbon out of the gift box.', 'Lilly’s ribbon is rolled up and ready to use.'),
   upstairsTask('scrappy-cushions', 'scrappy', 'Scrappy’s cushions', 'cushions', 'Stack the cushions',
     'Tiger is pouncing on Scrappy’s cushions!', 'Tiger sent the upstairs cushions flying.', 'The cushions are back in their pile.')
 ];
@@ -320,8 +320,8 @@ export const errands = [
     done: 'Lila settles by the fire until her paws are warm.'
   },
   {
-    id: 'card', title: 'Lil’s Christmas card', item: 'card', action: 'Pick up Lil’s card',
-    pickup: houseSpot('lil', -4.98, -.40, .875, 'On Lil’s sofa'),
+    id: 'card', title: 'Lilly’s Christmas card', item: 'card', action: 'Pick up Lilly’s card',
+    pickup: houseSpot('lil', -4.98, -.40, .875, 'On Lilly’s sofa'),
     delivery: houseSpot('marley', -.70, 1.40, 0, 'Marley’s sitting room'),
     deliveryAction: 'Leave the card for Marley', done: 'Marley’s Christmas card is waiting in the sitting room.'
   },
