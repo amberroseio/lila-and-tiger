@@ -226,3 +226,9 @@
 .touch-layout .route-hint:not([hidden]) ~ .toast:not(.mission-complete){top:155px}
 
 .dig-progress:not([hidden]) ~ .action{min-width:106px;justify-content:center}
+.track-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-block:12px}
+.track-choice.landmark{min-height:109px;justify-content:center;flex-direction:column;align-items:center;gap:6px;padding:7px 4px}
+.track-choice:disabled{opacity:.51}
+.track-choice canvas{width:53px;height:53px}
+.track-sample{width:42px;height:42px;vertical-align:middle;margin-inline-end:7px}
+.track-feedback{min-height:1.4em;font-weight:650;color:#ffdda6}

@@ -1,3 +1,4 @@
+import { activeFork } from './footprints.js?v=21';
 import { edge, cottages, roads, places, ornaments, mice, home, garden, gardenMouse, cheese, houseTasks, errands, errandTarget, frozenLake, lakeEdge } from './village.js?v=15';
 
 const backgrounds = new Map();
@@ -88,7 +89,7 @@ export function mapTargets(state) {
     ...mice.filter(m => !state.scared.has(m.id)),
     ...(state.gardenEntered && !state.gardenMouseChased && !state.finished ? [gardenMouse] : []),
     ...(state.called && !state.cheeseSaved ? [cheese] : []),
-    ...houseTasks.filter(task => !state.houseDone.has(task.id)), ...(state.snowHide ? [state.snowHide.bank] : []), ...(marked ? [marked] : [])];
+    ...houseTasks.filter(task => !state.houseDone.has(task.id)), ...(state.snowHide ? [activeFork(state.snowHide) ?? state.snowHide.bank] : []), ...(marked ? [marked] : [])];
 }
 
 function label(ctx, text, x, y) {
