@@ -1,12 +1,12 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageBeeches, villageFirs, hollies, snowbanks } from './village.js?v=23';
+import { cottages, floorAt, frozenLake, isLakeIce, lakeEdge, lampPosts, pathDistance, villageBeeches, villageFirs, hollies, snowbanks } from './village.js?v=24';
 import { courses } from './runner-course.js?v=13';
 import { pines } from './forest.js';
 import { noise } from './noise.js';
 import { SUN, clock, bakedMaterial, shadeAt } from './light.js';
 import { geometryOf, loadModel, picture, standing, thin } from './models.js';
 import { crownMaterial, leavesFor, makeGrass, whole } from './foliage.js';
-import { levelsOf } from './detail.js';
+import { levelsOf, range } from './detail.js';
 import { snowLight } from './imprints.js';
 import { makeBlownThings, windShader, windUniforms } from './wind.js';
 
@@ -223,7 +223,7 @@ async function makeLake(scene, sky, { light: snowLight, grain }) {
 /** Evergreens, beeches and hollies. Near, a tree has every needle or leaf; then its boughs; then lighter copies of them; far off, a simple fir. */
 async function plantTrees(scene, lowPower, detail) {
   const [far, tree, ...rest] = await Promise.all(['pine', 'christmas_tree', 'fir_1', 'fir_2', 'fir_3', 'beech_1', 'beech_2', 'holly'].map(loadModel));
-  const reach = { needles: lowPower ? { x: 8, y: 17 } : { x: 14, y: 40 }, beech: lowPower ? { x: 9, y: 19 } : { x: 15, y: 42 }, holly: lowPower ? { x: 5, y: 12 } : { x: 9, y: 26 } };
+  const reach = { needles: { x: 34, y: 95 }, beech: { x: 36, y: 100 }, holly: { x: 22, y: 62 } };
   const list = [
     ...villageFirs.map((fir, i) => ({ ...fir, kind: 'needles', name: i ? `fir_${i % 3 + 1}` : 'christmas_tree', model: i ? rest[i % 3] : tree, size: i ? fir.height / 8 : 1, much: i ? 1 : 1.6, simple: i > 0 })),
     ...villageBeeches.map((beech, i) => ({ ...beech, kind: 'beech', name: `beech_${i % 2 + 1}`, model: rest[3 + i % 2], size: beech.height / 8 })),
@@ -247,10 +247,10 @@ async function plantTrees(scene, lowPower, detail) {
     }
     scene.add(root);
     // a tablet leaves out the finest copy of the trees that have the most twigs
-    return { x, z, size, root, crown, leaves, plain, levels, least: lowPower && levels.length > 2 && kind !== 'needles' ? 1 : 0, at: 0, bare: lowPower ? 30 : 74 };
+    return { x, z, size, root, crown, leaves, plain, levels, least: lowPower && levels.length > 2 && kind !== 'needles' ? 1 : 0, at: 0, bare: 180 };
   });
   return (camera, tall, burst, time, reduced) => {
-    const focal = tall / 2 * camera.projectionMatrix.elements[5], pixels = lowPower ? 5 : 3.4;
+    const focal = tall / 2 * camera.projectionMatrix.elements[5], pixels = 1.5 / range.value;
     for (const t of trees) {
       const { x, z, size, root, crown, leaves, plain, levels } = t, away = Math.hypot(x - camera.position.x, z - camera.position.z), cell = Math.max(.5, away - 2) * pixels / focal / size;
       let level = t.least;
@@ -258,7 +258,7 @@ async function plantTrees(scene, lowPower, detail) {
       if (level !== t.at || crown.geometry !== levels[level].geometry) crown.geometry = levels[t.at = level].geometry;
       leaves.follow(away);
       if (plain) {
-        plain.visible = away > t.bare + (plain.visible ? -1.5 : 0);
+        plain.visible = away > t.bare * range.value + (plain.visible ? -1.5 : 0);
         crown.visible = !plain.visible;
       }
       const age = burst && Math.abs(burst.tree.x - x) + Math.abs(burst.tree.z - z) < .1 ? time - burst.start : 9;
@@ -272,13 +272,13 @@ let farMaterial;
 async function plantHills(scene, lowPower, detail) {
   scene.add(await standing('hills', bakedMaterial({ air: .66 })));
   scene.add(await standing('rim', bakedMaterial()));
-  const [near, middle, far] = await Promise.all(['fir_2', 'pine', 'pine_far'].map(loadModel)), q = new THREE.Quaternion();
+  const near = await loadModel('fir_2'), q = new THREE.Quaternion();
   const items = pines.map(([x, y, z, size, turn]) => {
     const slim = .86 + .3 * (turn / 6.3), k = .88 + .24 * noise(x, z);
     return { x, y: y + size * 4, z, size, color: new THREE.Color().setRGB(k, k, k * 1.04),
       matrix: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromEuler(new THREE.Euler(0, turn * .16 - .5, 0)), new THREE.Vector3(size * slim, size, size * slim)) };
   });
-  detail.crowd(scene, items, [{ geometry: thin(whole(near), .13) }, { geometry: geometryOf(middle.parts[0]), from: lowPower ? 11 : 24 }, { geometry: geometryOf(far.parts[0]), from: lowPower ? 38 : 70 }],
+  detail.crowd(scene, items, [{ geometry: thin(whole(near), .13) }, { geometry: thin(whole(near), .24), from: 46 }, { geometry: thin(whole(near), .75), from: 95 }, { geometry: thin(whole(near), 1.3), from: 165 }],
     bakedMaterial({ air: .74, sway: true }), { r: 5 });
 }
 

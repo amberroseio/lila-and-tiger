@@ -3,6 +3,12 @@ import { thin } from './models.js';
 
 // Levels of detail for every model. A lighter copy melts together all corners that share a cell; it takes over as soon as such a cell
 // is only a few pixels wide on the screen, so the change is hard to see on any screen and at any size of the thing.
+/**
+ * How far one sees detail: every distance at which something gets lighter or is left out goes with it. The game starts with the full one
+ * and lowers it by itself on a device that cannot keep up.
+ */
+export const range = { value: 1 };
+
 const CELLS = [.03, .06, .12, .26, .5];
 const copies = new WeakMap(), nothing = new THREE.BufferGeometry();
 nothing.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
@@ -26,9 +32,9 @@ export function levelsOf(geometry, cells = CELLS) {
   return levels;
 }
 
-export function makeDetail(lowPower) {
-  const things = [], crowds = [], pixels = lowPower ? 4.6 : 3.4, eye = new THREE.Vector3(), ahead = new THREE.Vector3(), scale = new THREE.Vector3(), way = new THREE.Vector3();
-  let focal = 700, turnOf = 0;
+export function makeDetail() {
+  const things = [], crowds = [], finest = 1.5, eye = new THREE.Vector3(), ahead = new THREE.Vector3(), scale = new THREE.Vector3(), way = new THREE.Vector3();
+  let focal = 700, turnOf = 0, pixels = finest;
 
   /** One thing that stands or moves by itself. `least`: the finest level that this device draws. */
   function watch(mesh, { cells = CELLS, least = 0 } = {}) {
@@ -87,8 +93,8 @@ export function makeDetail(lowPower) {
   function gather(c, camera) {
     if (!c.parent.visible) return;
     const swung = Math.abs(Math.atan2(Math.sin(turnOf - c.turn), Math.cos(turnOf - c.turn)));
-    if (Math.hypot(eye.x - c.x, eye.z - c.z) < .8 && swung < .10 && c.focal === focal) return;
-    Object.assign(c, { x: eye.x, z: eye.z, turn: turnOf, focal });
+    if (Math.hypot(eye.x - c.x, eye.z - c.z) < .8 && swung < .10 && c.focal === focal && c.range === range.value) return;
+    Object.assign(c, { x: eye.x, z: eye.z, turn: turnOf, focal, range: range.value });
     const wide = Math.atan(Math.hypot(1, camera.aspect) / camera.projectionMatrix.elements[5]) + .22;
     for (const mesh of c.meshes) mesh.count = 0;
     c.items.forEach((item, i) => {
@@ -99,7 +105,7 @@ export function makeDetail(lowPower) {
       let level = 0;
       for (let k = 1; k < c.levels.length; k++) {
         const { from, cell } = c.levels[k], back = k <= c.at[i] ? .92 : 1;
-        if (from !== undefined ? away > from * back : cell < dot * pixels / back) level = k;
+        if (from !== undefined ? away > from * range.value * back : cell < dot * pixels / back) level = k;
       }
       c.at[i] = level;
       const mesh = c.meshes[level], n = mesh.count++;
@@ -127,6 +133,7 @@ export function makeDetail(lowPower) {
       for (const mesh of found) watch(mesh, { cells: mesh.isSkinnedMesh ? [.026, .042, .07] : isInside(mesh.material) ? [.03, .06] : CELLS });
     },
     update(camera, tall) {
+      pixels = finest / range.value;
       camera.getWorldPosition(eye);
       camera.getWorldDirection(ahead);
       turnOf = Math.atan2(ahead.x, ahead.z);

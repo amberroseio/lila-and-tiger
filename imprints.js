@@ -1,6 +1,6 @@
 import * as THREE from './vendor/three.module.min.js';
-import { floorAt } from './village.js?v=23';
-import { makeTrackStamp } from './footprints.js?v=23';
+import { floorAt } from './village.js?v=24';
+import { makeTrackStamp } from './footprints.js?v=24';
 import { noise } from './noise.js';
 import { SUN } from './light.js';
 

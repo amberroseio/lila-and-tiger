@@ -1,9 +1,9 @@
-import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, cottageSpace, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=23';
-import { activeFork, createTrackForks, makeTrackStamp } from './footprints.js?v=23';
-import { drawMap, mapReady, mapTargets, pickTarget } from './map.js?v=23';
+import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, cottageSpace, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, cottageResidents, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=24';
+import { activeFork, createTrackForks, makeTrackStamp } from './footprints.js?v=24';
+import { drawMap, mapReady, mapTargets, pickTarget } from './map.js?v=24';
 import { courses, createRun, runnerTurn, runnerJump, jumpHeight, sampleCourse, sampleSegment, advanceRun } from './runner-course.js?v=13';
 import { playSound, prepareSounds, soundEnabled, toggleSound } from './game-sound.js?v=14';
-import { steerOnIce } from './ice-motion.js?v=23';
+import { steerOnIce } from './ice-motion.js?v=24';
 
 const $ = id => document.getElementById(id);
 const panel = $('panel'), body = $('panel-body'), stage = $('stage'), scene = $('scene');
@@ -1444,7 +1444,7 @@ async function begin(event) {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=23');
+    const { createWorld } = await import('./world.js?v=24');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;

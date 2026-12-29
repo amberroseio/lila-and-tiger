@@ -1,11 +1,11 @@
-import { activeFork } from './footprints.js?v=23';
+import { activeFork } from './footprints.js?v=24';
 import * as THREE from './vendor/three.module.min.js';
-import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=23';
+import { christmas, cottages, floorAt, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, cottageResidents, snowbanks, errands, isLakeIce, frozenLake, lampPosts, walkable, villageFirs } from './village.js?v=24';
 import { courses, sampleSegment } from './runner-course.js?v=13';
 import { AIR, bakedMaterial, clock, indoorLight, lightHere, litMaterial, loadShade, shadeAt } from './light.js';
 import { noise } from './noise.js';
 import { compose, geometryOf, loadModel, put, standing, thinOf } from './models.js';
-import { makeDetail } from './detail.js';
+import { makeDetail, range } from './detail.js';
 import { makeImprints } from './imprints.js';
 import { force, gustAt } from './wind.js';
 import { makeAnimal } from './animals.js';
@@ -38,12 +38,16 @@ export async function createWorld(host, season = christmas) {
   });
   let viewportRatio = 1;
   let renderScale = 1;
+  // a tablet starts with shorter distances; each device then finds what it can draw
+  const leastRange = lowPower ? .16 : .35;
+  let mostRange = lowPower ? .6 : 1, raisedFrom = 0;
+  range.value = lowPower ? .3 : 1;
   let appliedRatio = 0;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
 
   const inLight = indoorLight(), baked = bakedMaterial(), roomMaterial = Object.assign(bakedMaterial({ fog: false }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
-  const detail = makeDetail(lowPower), landscaping = makeLandscapeAfterShade(scene, lowPower, detail);
+  const detail = makeDetail(), landscaping = makeLandscapeAfterShade(scene, lowPower, detail);
   const loadHouses = Promise.all(cottages.map(async c => {
     const [shell, interior] = await Promise.all([standing('house_' + (shells[c.id] ?? c.id), baked), standing('rooms_' + (rooms[c.id] ?? c.id), roomMaterial)]);
     for (const part of [shell, interior]) {
@@ -236,16 +240,29 @@ export async function createWorld(host, season = christmas) {
         showingPortrait = false;
         applyResolution();
       }
-      if ((mobile || lowPower) && frameInterval < .22) {
+      if (frameInterval < .22) {
         samplingTime += frameInterval;
         if (++sampleCount >= 45) {
           const average = samplingTime / sampleCount;
-          if (average > .040) {
-            renderScale = Math.max(.68, renderScale * .88);
+          const slow = mobile || lowPower ? .040 : .026, fast = mobile || lowPower ? .025 : .019;
+          if (average > slow) {
+            // first less detail far away, and only then a coarser picture
+            if (range.value > leastRange) {
+              // a step up that made it slow is not tried again; a short hitch costs nothing for good
+              if (raisedFrom) mostRange = raisedFrom;
+              range.value = Math.max(leastRange, raisedFrom || range.value * .78);
+              raisedFrom = 0;
+            } else renderScale = Math.max(.68, renderScale * .88);
             fastWindows = 0;
-          } else if (average < .025) {
-            if (++fastWindows >= 4) {
-              renderScale = Math.min(1, renderScale + .06);
+          } else if (average < fast) {
+            // the last step up is good
+            if (++fastWindows === 1) raisedFrom = 0;
+            if (fastWindows >= 3) {
+              if (renderScale < 1) renderScale = Math.min(1, renderScale + .06);
+              else {
+                raisedFrom = range.value < mostRange ? range.value : 0;
+                range.value = Math.min(mostRange, range.value * 1.2);
+              }
               fastWindows = 0;
             }
           } else {
@@ -260,7 +277,7 @@ export async function createWorld(host, season = christmas) {
       const inside = cottageAt(player.x, player.z);
       visibleRooms.clear();
       for (const { cottage, interior, hall, door } of buildings) {
-        const open = !inside && Math.abs(player.x - door.x) < 8 && Math.abs(player.z - door.z) < 10;
+        const open = !inside && Math.hypot(player.x - door.x, player.z - door.z) < Math.max(10, 26 * range.value);
         // through the door the light copy of the room will do
         interior.visible = cottage === inside;
         hall.visible = open;

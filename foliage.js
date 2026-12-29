@@ -1,8 +1,9 @@
 import * as THREE from './vendor/three.module.min.js';
-import { cottages, edge, floorAt, frozenLake, isLakeIce, lakeEdge, pathDistance, snowbanks, villageBeeches, villageFirs } from './village.js?v=23';
+import { cottages, edge, floorAt, frozenLake, isLakeIce, lakeEdge, pathDistance, snowbanks, villageBeeches, villageFirs } from './village.js?v=24';
 import { bakedMaterial, shadeAt, SUN } from './light.js';
 import { geometryOf } from './models.js';
 import { noise } from './noise.js';
+import { range } from './detail.js';
 import { windShader, windUniforms } from './wind.js';
 
 // Needles and leaves on the trees near the camera. A tree's own model stays as the inside of its crown, and here its green faces are
@@ -116,20 +117,21 @@ export function leavesFor(model, name, kind, lowPower, reach, much) {
   const mesh = new THREE.Mesh(geometry, leafMaterial(reach, kind));
   mesh.userData.watched = true;
   mesh.visible = false;
-  return { mesh, follow(away) {
+  return { mesh, follow(metres) {
+    const away = metres / range.value;
     mesh.visible = away < reach.y;
     if (mesh.visible) geometry.setDrawRange(0, Math.ceil(all.userData.count * keep(away, reach.x, reach.y)) * all.userData.per);
   } };
 }
 
 const reachShader = ({ x, y }) => `
-  float leafAway = distance((modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, cameraPosition.xz);
+  float leafAway = distance((modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, cameraPosition.xz) / viewRange;
   float leafKeep = leafAway < ${f(x)} ? mix(1.0, ${f(LEFT[0])}, smoothstep(${f(x * .3)}, ${f(x)}, leafAway)) : mix(${f(LEFT[0])}, ${f(LEFT[1])}, smoothstep(${f(x)}, ${f(y)}, leafAway));`;
 const materials = new Map();
 function patched(key, options, change) {
   if (!materials.has(key)) {
     const material = bakedMaterial(options), before = material.onBeforeCompile;
-    material.onBeforeCompile = shader => { before(shader); change(shader); };
+    material.onBeforeCompile = shader => { before(shader); shader.uniforms.viewRange = range; change(shader); };
     material.customProgramCacheKey = () => key;
     material.side = THREE.DoubleSide;
     materials.set(key, material);
@@ -139,7 +141,7 @@ function patched(key, options, change) {
 function leafMaterial(reach, kind) {
   return patched(`leaves-${kind}-${reach.x}-${reach.y}`, { sway: true }, shader => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 leaf;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 leaf;\nuniform float viewRange;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${reachShader(reach)}
         vec3 leafAt = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -156,7 +158,7 @@ function leafMaterial(reach, kind) {
 export function crownMaterial(reach, kind) {
   return patched(`crown-${kind}-${reach.x}-${reach.y}`, { sway: true }, shader => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float foliage;')
+      .replace('#include <common>', '#include <common>\nattribute float foliage;\nuniform float viewRange;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${reachShader(reach)}
         vColor.rgb *= mix(1.0, ${f(KINDS[kind].dark)}, foliage * (1.0 - smoothstep(0.5, 0.95, leafAway / ${f(reach.y)})));`);
@@ -185,7 +187,7 @@ function tuft(blades, joints) {
  * tells whether a place must stay free.
  */
 export function makeGrass(scene, lowPower, clear) {
-  const step = lowPower ? .52 : .34, near = lowPower ? 7 : 12, reach = lowPower ? 26 : 48, cell = 8, cells = new Map(), here = {}, land = edge - 1;
+  const step = lowPower ? .52 : .34, near = 26, reach = 96, cell = 8, cells = new Map(), here = {}, land = edge - 1;
   const n = Math.floor(land * 2 / step);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = (i + noise(i * 1.31, j * 1.17)) * step - land, z = (j + noise(j * 1.23 + 40, i * 1.41)) * step - land;
@@ -207,18 +209,19 @@ export function makeGrass(scene, lowPower, clear) {
   }
 
   const shapes = [tuft(lowPower ? 7 : 9, lowPower ? 1 : 2), tuft(4, 1)], half = lowPower ? [.0165, .034] : [.0105, .028];
-  const pushers = { value: [new THREE.Vector3(0, -99, 0), new THREE.Vector3(0, -99, 0)] }, uniforms = { ...windUniforms, pushers };
+  const pushers = { value: [new THREE.Vector3(0, -99, 0), new THREE.Vector3(0, -99, 0)] }, uniforms = { ...windUniforms, pushers, viewRange: range };
   const looks = [0, 1].map(level => new THREE.ShaderMaterial({
     fog: true, side: THREE.DoubleSide, uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uniforms),
     vertexShader: `
       attribute vec4 blade, tuftAt, tuftTone;
       varying vec3 vTone;
       uniform vec3 pushers[2];
+      uniform float viewRange;
       #include <fog_pars_vertex>
       ${windShader}
       void main() {
         float way = position.y, own = fract(blade.w * 7.0 + tuftTone.w * 13.0), clump = tuftTone.w * 6.2832;
-        float away = distance(tuftAt.xz, cameraPosition.xz), left = mix(1.0, 0.30, smoothstep(${f(near * .6)}, ${f(reach)}, away));
+        float metres = distance(tuftAt.xz, cameraPosition.xz), away = metres / viewRange, left = mix(1.0, 0.30, smoothstep(${f(near * .6)}, ${f(reach)}, away));
         // the last ones of the order shrink away before they are left out
         float grown = clamp((left - tuftTone.w) / 0.08, 0.0, 1.0) * (1.0 - smoothstep(0.82, 1.0, away / ${f(reach)}));
         float turn = clump * 3.0 + (blade.z - 0.5) * 3.4, tall = tuftAt.w * (0.55 + 0.75 * own) * grown;
@@ -228,7 +231,7 @@ export function makeGrass(scene, lowPower, clear) {
         vec2 spread = normalize(mix(across, facing, 0.5));
         float gust = gustAt(tuftAt.xz), lean = tall * (0.20 + 0.65 * fract(own * 23.7)), narrow = 1.0 - 0.75 * way * way;
         vec3 p = vec3(tuftAt.x, tuftAt.y - 0.03 + tall * way - 0.18 * lean * way * way, tuftAt.z);
-        p.xz += blade.xy * (0.7 + tuftAt.w) + out2 * lean * way * way + spread * position.x * ${f(half[level])} * narrow * grown * (1.0 + away * ${f(lowPower ? .035 : .025)});
+        p.xz += blade.xy * (0.7 + tuftAt.w) + out2 * lean * way * way + spread * position.x * ${f(half[level])} * narrow * grown * (1.0 + metres * ${f(lowPower ? .035 : .025)});
         float shiver = sin(clock * 7.0 + own * 400.0), sway = sin(dot(tuftAt.xz, vec2(-0.31, 0.23)) - clock * 2.1);
         vec2 push = WINDWAY * (0.07 + 0.07 * sway + 0.85 * gust) + vec2(shiver, -shiver) * (0.02 + 0.07 * gust);
         for (int i = 0; i < 2; i++) {
@@ -294,7 +297,7 @@ export function makeGrass(scene, lowPower, clear) {
   return { tufts, update(camera, cats) {
     cats.forEach((cat, i) => pushers.value[i].set(cat.x, cat.y, cat.z));
     for (const { cx, cz, meshes, count } of fields) {
-      const away = Math.hypot(Math.max(0, Math.abs(cx - camera.position.x) - cell / 2), Math.max(0, Math.abs(cz - camera.position.z) - cell / 2));
+      const away = Math.hypot(Math.max(0, Math.abs(cx - camera.position.x) - cell / 2), Math.max(0, Math.abs(cz - camera.position.z) - cell / 2)) / range.value;
       const close = away < near;
       meshes[0].visible = close;
       meshes[1].visible = !close && away < reach;
