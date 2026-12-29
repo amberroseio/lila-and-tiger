@@ -1,6 +1,6 @@
 import { places, ornaments, mice, dogs, home, cheese, garden, gardenMouse, cottageAt, cottagePoint, floorAt, landingHeightAt, walkable, cottageStairs, onStairway, upstairs, stairStepAllowance, houseTasks, snowbanks, errands, errandTarget, frozenLake, villageFirs, isLakeIce } from './village.js?v=12';
 import { drawMap, mapTargets, pickTarget } from './map.js?v=12';
-import { courses, createRun, runnerTurn, runnerJump, jumpHeight, sampleCourse, sampleSegment, advanceRun } from './runner-course.js?v=12';
+import { courses, createRun, runnerTurn, runnerJump, jumpHeight, sampleCourse, sampleSegment, advanceRun } from './runner-course.js?v=13';
 import { steerOnIce } from './ice-motion.js';
 
 const $ = id => document.getElementById(id);
@@ -12,6 +12,11 @@ const keys = new Set();
 const thumbstick = { pointer: null, side: 0, front: 0 };
 const joystick = $('movement-stick');
 const chaseRange = 2.6;
+const runnerEntrances = [
+  ...mice.map(mouse => ({ ...mouse, radius: 2.6, mouse: true })),
+  { ...gardenMouse, radius: 3.2, mouse: true },
+  ...dogs.map((dog, index) => ({ ...dog, id: 'dog-' + index, radius: 6.8 }))
+];
 const params = new URLSearchParams(location.search);
 const previewChoice = params.get('runner');
 const runnerPreview = previewChoice === 'mouse' ? 'garden-mouse' : previewChoice === 'dog' ? 'dog-1' : null;
@@ -35,6 +40,7 @@ let previousMap;
 let lastGroom = -20;
 let visitedIce = false;
 let tigerBlockedTime = 0;
+let exitedChase;
 const lilRibbon = houseTasks.find(task => task.decoration === 'ribbon');
 
 function resume() {
@@ -300,6 +306,13 @@ function showPanel(name) {
     resumeButton.addEventListener('click', () => panel.close());
     helpButton.addEventListener('click', () => showPanel('help'));
     body.replaceChildren(resumeButton, helpButton);
+    if (state.run) {
+      const exitButton = make('button', 'Exit chase', 'landmark');
+      const skipButton = make('button', 'Skip chase', 'landmark');
+      exitButton.addEventListener('click', () => { endRunner('exit'); panel.close(); });
+      skipButton.addEventListener('click', () => { endRunner('skip'); panel.close(); });
+      body.append(exitButton, skipButton, make('p', 'Exit to try again later. Skip to finish the task without collecting stars.', 'panel-note'));
+    }
   }
   if (name === 'ending') {
     const copy = make('p', 'Marley opens the door to four new friends. The ornaments are back on the tree, the mice have left the yard, and Tiger has a cat treat of his own while Marley saves the Christmas cheese for supper.', 'ending');
@@ -462,6 +475,22 @@ function advanceTiger(dt) {
   const gap = distance(kitten, player);
   const lastStep = trail[trail.length - 1];
   const target = player.grounded ? player : lastStep;
+  if (target && player.grounded && !player.moving && gap < 2.7 && kittenRoom === playerRoom &&
+      sameFloor && Math.abs(kitten.y - player.y) < .6) {
+    // Give Tiger a visible spot next to Lila when they stop.
+    const angle = state.yaw;
+    const sin = Math.sin(angle), cos = Math.cos(angle);
+    const side = (kitten.x - player.x) * cos - (kitten.z - player.z) * sin < 0 ? -1 : 1;
+    const x = player.x + 1.12 * side * cos + .58 * sin;
+    const z = player.z - 1.12 * side * sin + .58 * cos;
+    if (cottageAt(x, z) === playerRoom && [.35, .7, 1].every(f =>
+      walkable(kitten.x + (x - kitten.x) * f, kitten.z + (z - kitten.z) * f, .27, kitten.y))) {
+      kitten.moving = false;
+      if (distance(kitten, { x, z }) > .16) approach(kitten, { x, z }, 3.6, dt);
+      tigerBlockedTime = 0;
+      return;
+    }
+  }
   if (!target || (gap < 1.36 && kittenRoom === playerRoom && sameFloor &&
       Math.abs(kitten.y - target.y) < 1.32)) {
     kitten.moving = false;
@@ -518,6 +547,7 @@ function advanceTiger(dt) {
 function startRunner(id) {
   const course = courses[id];
   state.run = createRun(course);
+  state.run.returnTo = { player: { ...state.player }, kitten: { ...state.kitten }, yaw: state.yaw, pitch: state.pitch };
   state.runnerMode = id.startsWith('dog-') ? 'dog' : 'mouse';
   const start = course.segments[0];
   Object.assign(state.player, actor(start.x, start.z), { facing: start.yaw });
@@ -542,9 +572,10 @@ function putRunnerActor(character, point, height, moving, dt) {
 
 function advanceRunner(dt) {
   const { run, player, kitten, runnerMode } = state;
+  const previousIndex = run.index, previousDistance = run.distance;
   advanceRun(run, dt);
   const { course, index, distance: along } = run;
-  const moving = run.age >= 1 && !run.retry && !run.done;
+  const moving = !run.retry && !run.done && (index !== previousIndex || along > previousDistance);
   const segment = course.segments[index];
   const journey = segment.offset + along;
   putRunnerActor(player, { ...sampleSegment(segment, along), facing: segment.yaw }, jumpHeight(run), moving, dt);
@@ -559,30 +590,54 @@ function advanceRunner(dt) {
   const opponent = sampleCourse(course, journey + (dogIndex >= 0 ? -3.2 : 3.4));
   if (dogIndex >= 0 && journey < 3.2) Object.assign(opponent, sampleSegment(course.segments[0], journey - 3.2));
   putRunnerActor(animal, opponent, 0, moving, dt);
-  if (!run.done) return;
-  const title = runnerMode === 'dog' ? 'You outran the dog!' : 'Mouse chased away!';
-  if (course.id === gardenMouse.id) state.gardenMouseChased = true;
-  if (yardIndex >= 0) state.scared.add(course.id);
-  if (dogIndex >= 0) Object.assign(animal, actor(dogs[dogIndex].x, dogs[dogIndex].z));
+  if (run.done) endRunner('finish');
+}
+
+function endRunner(result) {
+  const { run, player, kitten, runnerMode } = state;
+  if (!run) return;
+  const { course, returnTo } = run;
+  const entrance = runnerEntrances.find(item => item.id === course.id);
+  const exiting = result === 'exit', skipped = result === 'skip';
+  if (result !== 'finish') {
+    Object.assign(player, returnTo.player, { vx: 0, vz: 0 });
+    Object.assign(kitten, returnTo.kitten);
+    state.yaw = returnTo.yaw;
+    state.pitch = returnTo.pitch;
+    exitedChase = entrance;
+  }
+  if (!exiting && course.id === gardenMouse.id) state.gardenMouseChased = true;
+  if (!exiting && course.id.startsWith('mouse-')) state.scared.add(course.id);
+  if (course.id === gardenMouse.id) Object.assign(state.gardenMouseActor, actor(entrance.x, entrance.z));
+  const dogIndex = runnerMode === 'dog' ? Number(course.id.slice(-1)) : -1;
+  if (dogIndex >= 0) Object.assign(state.dogActors[dogIndex], actor(entrance.x, entrance.z));
+  const mouseIndex = mice.findIndex(mouse => mouse.id === course.id);
+  if (mouseIndex >= 0) Object.assign(state.mouseActors[mouseIndex], actor(entrance.x, entrance.z));
   state.run = null;
   state.runnerMode = null;
   player.running = false;
   kitten.running = false;
   trail.length = 0;
-  save();
-  notify('Chase complete', title, 'You picked up ' + run.collected + ' of ' + course.starCount + ' snow stars' +
+  if (!exiting) save();
+  if (exiting) return notify('Chase ended', 'Back to exploring', 'You can come back to try the chase again.');
+  if (skipped) return notify('Chase skipped', 'Back to exploring',
+    course.id === gardenMouse.id && !runnerPreview ? 'Find the three ornaments for Snowdrop.' : 'Lila and Tiger are ready to explore.');
+  notify('Chase complete', runnerMode === 'dog' ? 'You outran the dog!' : 'Mouse chased away!',
+    'You picked up ' + run.collected + ' of ' + course.starCount + ' snow stars' +
     (course.id === gardenMouse.id && !runnerPreview ? '. Find the three ornaments for Snowdrop.' : '.'));
 }
 
 function advanceAnimals() {
   if (runnerPreview || state.snowHide || state.chase || cottageAt(state.player.x, state.player.z)) return;
-  if (!state.finished) {
-    const mouse = mice.find(item => !state.scared.has(item.id) && distance(state.player, item) < 2.6);
-    if (mouse) return startRunner(mouse.id);
-    if (state.gardenEntered && !state.gardenMouseChased && distance(state.player, gardenMouse) < 3.2) return startRunner(gardenMouse.id);
-  }
-  const dogIndex = dogs.findIndex(dog => distance(state.player, dog) < 6.8);
-  if (dogIndex >= 0) startRunner('dog-' + dogIndex);
+  if (exitedChase && distance(state.player, exitedChase) > exitedChase.radius + 1.1) exitedChase = null;
+  const entrance = runnerEntrances.find(item => {
+    if (item === exitedChase || distance(state.player, item) >= item.radius) return false;
+    if (!item.mouse) return true;
+    if (state.finished) return false;
+    if (item.id === gardenMouse.id) return state.gardenEntered && !state.gardenMouseChased;
+    return !state.scared.has(item.id);
+  });
+  if (entrance) startRunner(entrance.id);
 }
 
 function tasks() {
@@ -792,6 +847,7 @@ function updateRunnerCue() {
   const run = state.run;
   cue.hidden = !run;
   stage.classList.toggle('runner-active', Boolean(run));
+  $('chase-menu').hidden = !run;
   if (!run) return;
   const segment = run.course.segments[run.index];
   const remaining = segment.length - run.distance;
@@ -803,10 +859,10 @@ function updateRunnerCue() {
   } else if (run.retry) {
     title = run.missed;
     instruction = 'Try this stretch again';
-  } else if (toLog > 0 && toLog < 3.6 && run.jumpTime === null) {
-    title = 'Jump!';
+  } else if (toLog > 0 && toLog < 3.35 && run.jumpTime === null) {
+    title = run.logWait ? 'Jump now!' : 'Jump!';
     instruction = touchDevice() ? 'Tap Jump' : 'Press Space';
-  } else if (segment.turn && remaining < 4.8 && (segment.hurdle === null || toLog <= 0)) {
+  } else if (segment.turn && remaining < 5.6 && (segment.hurdle === null || toLog <= 0)) {
     const left = segment.turn > 0;
     title = run.turn ? 'Turn ready' : left ? '← Turn left' : 'Turn right →';
     instruction = run.turn ? '' : touchDevice() ? 'Tap the ' + (left ? 'left' : 'right') + ' arrow' :
@@ -955,7 +1011,7 @@ async function begin() {
   $('load-error').hidden = true;
   button.firstChild.textContent = 'Loading the village ';
   try {
-    const { createWorld } = await import('./world.js?v=12');
+    const { createWorld } = await import('./world.js?v=13');
     world = await createWorld(scene);
     stage.classList.add('playing');
     $('intro').hidden = true;
@@ -991,6 +1047,7 @@ $('touch-jump').addEventListener('pointerdown', event => {
 });
 $('touch-jump').addEventListener('click', event => { if (!event.detail) jump(); });
 $('pause-button').addEventListener('click', () => showPanel('pause'));
+$('chase-menu').addEventListener('click', () => showPanel('pause'));
 $('portrait-button').addEventListener('click', () => portrait ? closePortrait() : openPortrait('both'));
 $('portrait-close').addEventListener('click', () => closePortrait());
 for (const button of document.querySelectorAll('[data-portrait]')) {

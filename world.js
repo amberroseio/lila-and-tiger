@@ -2,7 +2,8 @@ import * as THREE from './vendor/three.module.min.js';
 import { makeCat, shape } from './cats.js?v=10';
 import { loadCatPortraits } from './cat-portraits.js?v=8';
 import { christmas, cottages, floorAt, pathDistance, places, ornaments, mice, dogs, cheese, home, cottageAt, cottageFloor, cottagePoint, cottageFurniture, upstairs, onStairway, hasUpperFloor, wallHeight, houseTasks, snowbanks, errands, frozenLake, lakeEdge, walkable } from './village.js?v=12';
-import { courses, sampleSegment } from './runner-course.js?v=12';
+import { courses, sampleSegment } from './runner-course.js?v=13';
+import { addLanternHalos, nearChasePath, plantWinterVerge } from './winter-scenery.js?v=13';
 import { noise } from './noise.js';
 import { makeCottage, animateHearths } from './cottages.js?v=12';
 import { plantEvergreens } from './evergreens.js?v=12';
@@ -42,14 +43,15 @@ function makeGround(scene, season, lowPower) {
     positions.setY(i, floorAt(x, z) + distant * noise(x * .035, z * .035) * .42);
     const distance = pathDistance(x, z);
     const strength = 1 - THREE.MathUtils.smoothstep(distance + (noise(x * .85, z * .85) - .5) * .55, .52, 2.6);
-    shade.copy(base).lerp(path, strength * .90).multiplyScalar(.91 + .14 * noise(x * .51, z * .51));
+    const drift = noise(x * .31, z * .31), crust = noise(x * .83, z * .83);
+    shade.copy(base).lerp(path, strength * .94).multiplyScalar(.86 + .15 * drift + .10 * crust);
     colors.push(shade.r, shade.g, shade.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
-  const texture = lowPower ? null : makeSnowTexture();
+  const texture = makeSnowTexture();
   const ground = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: .94, bumpMap: texture, bumpScale: .29
+    vertexColors: true, roughness: .94, map: texture, bumpMap: lowPower ? null : texture, bumpScale: .13
   }));
   ground.receiveShadow = true;
   scene.add(ground);
@@ -141,12 +143,15 @@ export async function createWorld(host, season = christmas) {
   scene.add(roomLight, hearthLight);
   plantEvergreens(scene, mobile || lowPower, lowPower);
   gardenDetails(scene);
+  plantWinterVerge(scene, lowPower);
   const tracks = makeRunnerTracks(scene);
-  for (const [x, z] of [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [4, 15.6], [16, 12]]) {
+  const lampPosts = [[-2, 23], [3, 23], [-6, 15], [-11, 3], [-19, 2], [-2.7, -13], [1.1, -14.3], [-3, -20], [-10, -29], [6, -34], [10, -22], [13, 1], [20, -4], [23, -4], [4, 15.6], [16, 12]];
+  for (const [x, z] of lampPosts) {
     const post = at(scene, x, z);
     shape(post, box, '#5b4850', 0, .7, 0, .12, 1.4, .12);
     lantern(post, 0, 1.45, 0, 1.18);
   }
+  addLanternHalos(scene, lampPosts);
 
   await loadingPortraits;
   const lila = makeCat(scene, { portrait: 'lila', coat: '#21232d', bib: '#f3efeb', tuxedo: true, santa: true });
@@ -493,7 +498,7 @@ function makeSnowTexture() {
   const tile = ctx.createImageData(128, 128);
   for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
     const i = (y * 128 + x) * 4;
-    const tone = 60 + noise(x * .15, y * .15) * 68 + noise(x * .92, y * .92) * 45 + noise(x, y) * 24;
+    const tone = 217 + noise(x * .15, y * .15) * 21 + noise(x * .92, y * .92) * 9 + noise(x, y) * 7;
     tile.data.set([tone, tone, tone, 255], i);
   }
   ctx.putImageData(tile, 0, 0);
@@ -639,12 +644,7 @@ function gardenDetails(scene) {
     const radius = 5 + noise(i, 31) * 13;
     const x = Math.cos(ring) * radius, z = -25 + Math.sin(ring) * radius * .53;
     dummy.position.set(x, floorAt(x, z) + .03, z);
-    const onTrack = courses['garden-mouse'].segments.some(segment => {
-      const dx = x - segment.x, dz = z - segment.z;
-      const along = -Math.sin(segment.yaw) * dx - Math.cos(segment.yaw) * dz;
-      const across = Math.cos(segment.yaw) * dx - Math.sin(segment.yaw) * dz;
-      return along >= -.55 && along <= segment.length + .55 && Math.abs(across) < 1.68;
-    });
+    const onTrack = nearChasePath(x, z, 1.68);
     const size = onTrack ? 0 : (pathDistance(x, z) > 1.4 ? .34 : .11) + noise(i, 42) * .18;
     dummy.rotation.set(noise(i, 3), i * 2.4, noise(i, 5));
     dummy.scale.set(size * 1.48, size * .59, size);
